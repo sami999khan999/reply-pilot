@@ -80,7 +80,7 @@ Content Script (chat page)
   │   └── whatsapp.js     — the one subclass, for data-pre-plain-text
   ├── logic/
   │   ├── scrape.js       — layout-free text reading and bounded tree walks
-  │   ├── messageCache.js — banks history as the app renders it, so nothing scrolls
+  │   ├── messageCache.js — banks history as the app renders it, loads more if short
   │   └── composerInsert.js — fire real InputEvents into contenteditable boxes
   ├── ui/ (Shadow DOM)
   │   ├── mount.js        — shadow host; the panel is built on first open
@@ -202,9 +202,11 @@ its work off the chat page's main thread when you are.
 - **Scraping is proportional to what you asked for**, not to how much history
   the app has rendered — rows are walked from the newest and parsing stops at
   the limit. A 20-message read of a 40-row thread measures around 2ms.
-- **The conversation is never scrolled.** Older history is banked passively as
-  the app renders it. If there still isn't enough, the panel says so rather than
-  scrolling to close the gap.
+- **The conversation is scrolled only when it must be.** Older history is banked
+  passively as the app renders it. If that falls short when you press Generate,
+  the chat is scrolled up a few times to load more, then put back.
+- **Replies survive closing the panel.** Each chat keeps its last replies, in the
+  page's memory only, until the tab is reloaded.
 - **Generation can be cancelled.** Closing the panel aborts the model call and
   releases the worker's keep-alive.
 - **Theme detection is not a loop.** Computed styles are read on mount and on an
@@ -241,4 +243,4 @@ rsvg-convert -w 16  -h 16  icons/icon16.svg -o icons/icon16.png
 - **Cost and latency depend on the model** — pick a fast, cheap model for everyday replies; reasoning models are asked for low effort but can still be slow.
 - **Selector drift** — WhatsApp and Messenger are the best-exercised. The other seven configs are written from each app's known markup but unverified against the live sites, and these apps change their DOM without notice. Failures degrade to structural detection rather than breaking; the fix is a selector in `platforms.js`.
 - **Left-aligned platforms need to know your name** — Discord, Slack, LinkedIn and Google Chat have no visual in/out distinction, so "is this mine?" comes from comparing the displayed sender to the signed-in user. If the app hides that name, direction falls back to layout position, which those apps do not vary.
-- **History depth is bounded by what the app renders.** Neither platform exposes an API for messages that have scrolled out of the DOM, and Reply Pilot will not scroll your conversation to force them back. Scroll up yourself and it will pick them up.
+- **History depth is bounded by what the app renders.** No platform exposes an API for older messages. Reply Pilot scrolls up a few times to load them where messages carry a real date (WhatsApp among them); elsewhere, scroll up yourself and it will pick them up.

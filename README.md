@@ -26,7 +26,7 @@ A Chrome extension that reads the open conversation, tells you whether it needs 
 
 <table>
   <tr>
-    <td width="33%" align="center" valign="top"><b>Reads the chat</b><br><sub>Your messages and theirs, up to the number you set. It never scrolls the conversation.</sub></td>
+    <td width="33%" align="center" valign="top"><b>Reads the chat</b><br><sub>Your messages and theirs, up to the number you set, loading older ones when it has to.</sub></td>
     <td width="33%" align="center" valign="top"><b>Says if you need to reply</b><br><sub>With a reason, so a thread that ended on “ok 👍” doesn't get a reply it doesn't need.</sub></td>
     <td width="33%" align="center" valign="top"><b>Writes in the chat's tone</b><br><sub>Same language, same register, formal to casual. Add a note like “say I'll be late”.</sub></td>
   </tr>

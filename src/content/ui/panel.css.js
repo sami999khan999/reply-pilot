@@ -73,15 +73,17 @@ export const PANEL_CSS = /* css */`
   /* ── FAB — the app icon, floating ── */
   #rp-fab {
     position: fixed;
-    bottom: 28px;
-    right: 28px;
+    /* ui/fab.js places it with 'translate'. */
+    top: 0;
+    left: 0;
     width: 52px;
     height: 52px;
     padding: 0;
     border-radius: 16px;
     background: linear-gradient(135deg, var(--rp-accent) 0%, var(--rp-accent-2) 100%);
     border: none;
-    cursor: pointer;
+    cursor: grab;
+    touch-action: none;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -89,13 +91,29 @@ export const PANEL_CSS = /* css */`
       0 8px 24px var(--rp-accent-glow),
       0 2px 8px color-mix(in srgb, var(--rp-shadow-color) 35%, transparent);
     z-index: 2147483646;
-    transition: transform var(--rp-transition), box-shadow var(--rp-transition), opacity var(--rp-transition);
+    transition:
+      translate 0.3s cubic-bezier(0.18, 0.89, 0.32, 1.28),
+      transform var(--rp-transition), box-shadow var(--rp-transition), opacity var(--rp-transition);
     user-select: none;
   }
 
   #rp-fab:hover { transform: translateY(-3px) rotate(-6deg); }
   #rp-fab:active { transform: scale(0.94); }
   #rp-fab:focus-visible { outline: 3px solid color-mix(in srgb, var(--rp-accent) 45%, transparent); outline-offset: 3px; }
+
+  /* Follows the pointer exactly; only the lift animates. */
+  #rp-fab.dragging {
+    cursor: grabbing;
+    transform: scale(1.12);
+    opacity: 0.92;
+    will-change: translate;
+    transition: transform var(--rp-transition), opacity var(--rp-transition);
+  }
+  #rp-fab.dragging .rp-fab-pulse { visibility: hidden; }
+
+  @media (prefers-reduced-motion: reduce) {
+    #rp-fab { transition: opacity var(--rp-transition); }
+  }
 
   #rp-fab.hidden {
     opacity: 0;

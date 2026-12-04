@@ -27,7 +27,7 @@ Everything the [README](README.md) leaves out.
    panel's launch screen can override it per generate. Models marked **Free**
    cost nothing; the others show their price per million tokens, input / output.
 4. **Use it.** Open a chat on a supported site, click the floating button in
-   the bottom-right corner, then **Generate replies**. **Insert** puts a reply
+   the bottom-right corner (drag it to move it), then **Generate replies**. **Insert** puts a reply
    into the compose box; **Copy** copies it.
 
 ---

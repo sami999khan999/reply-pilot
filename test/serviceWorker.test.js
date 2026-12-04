@@ -58,6 +58,33 @@ test('generate returns replies and a context handle', async () => {
   assert.equal(typeof response.confidence, 'string', 'the heuristic confidence comes back too');
 });
 
+test('no reply needed comes back without drafts, and with a reason that agrees', async () => {
+  const reply = () => JSON.stringify({ needsReply: false, reason: '', summary: 's', replies: ['stray'] });
+  const { send } = await loadWorker({ fetchOpts: { reply } });
+  const response = await send('GENERATE', { requestId: 'r1', ...conversation, replyCount: 1 });
+
+  assert.equal(response.needsReply, false);
+  assert.deepEqual(response.replies, []);
+  assert.equal(response.reason, 'Nothing is waiting on an answer from you.');
+});
+
+test('draft anyway asks the model for replies and keeps them', async () => {
+  const reply = () => JSON.stringify({ needsReply: false, reason: '', summary: 's', replies: ['draft'] });
+  const { send, completions } = await loadWorker({ fetchOpts: { reply } });
+  const response = await send('GENERATE', { requestId: 'r1', ...conversation, replyCount: 1, forceReply: true });
+
+  assert.equal(response.needsReply, true);
+  assert.deepEqual(response.replies, ['draft']);
+  assert.match(completions()[0].body.messages[1].content, /I want to send a message now/);
+  assert.equal(completions()[0].body.response_format.json_schema.schema.properties.replies.minItems, 1);
+});
+
+test('a direct chat is not steered toward one older message', async () => {
+  const { send, completions } = await loadWorker();
+  await send('GENERATE', { requestId: 'r1', ...conversation, replyCount: 1 });
+  assert.doesNotMatch(completions()[0].body.messages[1].content, /MESSAGE TO RESPOND TO|HOW OTHERS/);
+});
+
 test('generate more continues under the handle it was given', async () => {
   const { send } = await loadWorker();
   await send('GENERATE', { requestId: 'r1', ...conversation, replyCount: 1 });

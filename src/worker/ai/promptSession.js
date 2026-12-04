@@ -28,7 +28,7 @@ export function hasSession() {
  * Prompts for a fresh set of replies on a new session.
  *
  * @param {string} payload
- * @param {{ model: string, replyCount?: number, signal?: AbortSignal }} opts
+ * @param {{ model: string, replyCount?: number, forceReply?: boolean, signal?: AbortSignal }} opts
  * @returns {Promise<{ needsReply: boolean, reason: string, summary: string, replies: string[] }>}
  */
 export async function promptForReplies(payload, opts) {
@@ -41,7 +41,7 @@ export async function promptForReplies(payload, opts) {
   const raw = await chatCompletion({
     model: opts.model,
     messages,
-    schema: buildResponseSchema(opts.replyCount ?? 3),
+    schema: buildResponseSchema(opts.replyCount ?? 3, opts.forceReply),
     signal: opts.signal,
   });
 

@@ -49,6 +49,16 @@ test('falls back to the earliest substantive message from someone else', () => {
   assert.equal(findRoot(messages).rootMessage.id, '2');
 });
 
+test('a message I have already answered is not the root', () => {
+  const messages = [
+    msg('1', 'Rafi', 'if i get access it can be done from home too, right?'),
+    msg('2', 'Me', 'yes'),
+    msg('3', 'Rafi', 'Ok'),
+  ];
+  assert.equal(findRoot(messages).rootMessage.id, '3');
+  assert.equal(findRoot(messages.slice(0, 2)).rootMessage, null);
+});
+
 test('returns no root when every message is mine', () => {
   const messages = [msg('1', 'Me', 'first'), msg('2', 'Me', 'second')];
   assert.equal(findRoot(messages).rootMessage, null);

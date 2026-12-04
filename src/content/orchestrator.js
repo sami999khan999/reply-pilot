@@ -161,6 +161,7 @@ export function createOrchestrator({ adapter, panel, messageCache }) {
         replyCount,
         referenceNote,
         model,
+        forceReply: params.ignoreClassification === true,
       });
       if (stale()) return;
 
@@ -169,7 +170,7 @@ export function createOrchestrator({ adapter, panel, messageCache }) {
 
       // ── 4. Render results ────────────────────────────────────────────────
       panel.showResults({
-        needsReply: params.ignoreClassification ? true : result.needsReply,
+        needsReply: result.needsReply,
         confidence: result.confidence,
         reason: result.reason,
         summary: result.summary,

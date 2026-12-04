@@ -262,7 +262,7 @@ export function createPanel(shadow, { onClose, onGenerateMore, onInsert, onRetry
       body.appendChild(buildReplyCards(replies));
       batchCount = 1;
       showFooter();
-    } else if (!needsReply && onDraftAnyway) {
+    } else if (onDraftAnyway) {
       const wrap = makeEl('p');
       wrap.style.cssText = 'text-align:center;margin-top:20px;';
       const btn = makeEl('button', 'rp-draft-anyway', 'Draft a reply anyway →');

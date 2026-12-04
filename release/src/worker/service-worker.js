@@ -227,7 +227,8 @@ function isAbort(err) {
  *   referenceNote?: string,
  *   excludeReplies?: string[],
  *   model?: string,
- * }} payload
+ *   forceReply?: boolean,
+ * }} payload `forceReply`: the user wants drafts whether or not one is needed
  * @param {AbortSignal} [signal]
  */
 async function handleGenerate({
@@ -238,6 +239,7 @@ async function handleGenerate({
   referenceNote = '',
   excludeReplies = [],
   model,
+  forceReply = false,
 }, signal) {
   // The content script passes the model picked on the panel; fall back to the
   // stored preference (the popup's choice) otherwise.
@@ -257,30 +259,55 @@ async function handleGenerate({
   const recentRaw = formatRawMessages(rawMessages);
 
   // Step 5: Build prompt payload
+  // A root message and its acknowledgements only mean something in a group. In a
+  // direct chat the transcript already shows what is unanswered.
+  const isGroup = conversationType === 'group';
   const promptPayload = buildPayload({
     conversationType,
     myName,
     olderSummary,
-    rootMessageText: rootMessage?.text || '',
-    ackSamples,
+    rootMessageText: (isGroup && rootMessage?.text) || '',
+    ackSamples: isGroup ? ackSamples : [],
     recentRaw,
     replyCount,
     referenceNote,
     excludeReplies,
+    forceReply,
   });
 
   // Step 6: Prompt the model
-  const result = await promptForReplies(promptPayload, { model: chosenModel, replyCount, signal });
+  const result = await promptForReplies(promptPayload, { model: chosenModel, replyCount, forceReply, signal });
 
-  // The model's needsReply wins when it has an opinion; the heuristic is the
-  // floor, and supplies the confidence the UI grades its wording by.
+  if (forceReply) {
+    return {
+      ...result,
+      needsReply: true,
+      reason: 'Drafted because you asked for it.',
+      confidence: 'low', // the UI words this as "optional"
+      model: chosenModel,
+    };
+  }
+
+  // The model decides; the heuristic supplies the confidence the UI grades its
+  // wording by, and a reason when the model gave none.
   return {
     ...result,
-    needsReply: result.needsReply ?? classification.needsReply,
-    reason: result.reason || classification.reason,
+    replies: result.needsReply ? result.replies : [],
+    reason: result.reason || fallbackReason(result.needsReply, classification),
     confidence: classification.confidence,
     model: chosenModel,
   };
+}
+
+/**
+ * The heuristic's reason explains the heuristic's verdict, so it only applies
+ * when the model reached the same one.
+ * @param {boolean} needsReply
+ * @param {ReturnType<typeof classify>} classification
+ */
+function fallbackReason(needsReply, classification) {
+  if (classification.needsReply === needsReply) return classification.reason;
+  return needsReply ? 'There may be something left to answer.' : 'Nothing is waiting on an answer from you.';
 }
 
 /**
@@ -340,6 +367,7 @@ async function handleGenerateMore({
     replyCount,
     referenceNote,
     excludeReplies: previousReplies,
+    forceReply: true, // they asked for more, so there is a reply to write
   }, signal);
 
   // Retain what we just rebuilt from under a handle of its own. Without this the

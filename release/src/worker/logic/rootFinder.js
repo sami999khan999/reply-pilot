@@ -1,4 +1,5 @@
 import { normalizeText, similarity } from '../../shared/text.js';
+import { sinceMyLast } from './unanswered.js';
 
 /**
  * Finds the "root" message in a broadcast scenario — one announcement that many
@@ -168,14 +169,12 @@ function largest(clusters) {
 }
 
 /**
- * Earliest substantive message in the burst that isn't mine.
+ * Earliest substantive message I have not answered yet, if there is one.
  * @param {import('../../content/adapters/base.js').Message[]} recent
  */
 function fallbackRoot(recent) {
-  for (let i = 0; i < recent.length; i++) {
-    if (!recent[i].isMe && recent[i].text.length > 30) return recent[i];
-  }
-  return recent.find(m => !m.isMe) || null;
+  const open = sinceMyLast(recent);
+  return open.find(m => m.text.length > 30) || open[0] || null;
 }
 
 /**

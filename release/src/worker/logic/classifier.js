@@ -1,4 +1,5 @@
 import { normalizeText, similarity } from '../../shared/text.js';
+import { sinceMyLast } from './unanswered.js';
 
 /**
  * classifier.js
@@ -18,7 +19,8 @@ export function classify(messages, { myName = 'Me' } = {}) {
   const isGroup = last.isGroup;
 
   // Rule 1: Direct question / @mention / reply-quote to my message → highest priority
-  const recentFromOthers = messages.filter(m => !m.isMe).slice(-5);
+  // Only what came after my last message: anything earlier I have already answered.
+  const recentFromOthers = sinceMyLast(messages).slice(-5);
   const myTexts = messages.filter(m => m.isMe).map(m => normalizeText(m.text));
 
   const addressedToMe = recentFromOthers.some(m => (

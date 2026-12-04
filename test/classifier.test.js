@@ -42,6 +42,12 @@ test('my own last message means no reply needed', () => {
   assert.equal(result.confidence, 'high');
 });
 
+test('a question I have already answered no longer counts', () => {
+  const messages = [msg('Rafi', 'can it be done from home?'), msg('Me', 'yes'), msg('Rafi', 'Ok')];
+  assert.doesNotMatch(classify(messages, { myName: 'Sami' }).reason, /question/);
+  assert.equal(classify(messages.slice(0, 2), { myName: 'Sami' }).needsReply, false);
+});
+
 test('my own last message being a question means we are waiting on them', () => {
   const result = classify([msg('Rafi', 'ok'), msg('Me', 'what time?')], { myName: 'Sami' });
   assert.equal(result.needsReply, false);

@@ -9,13 +9,15 @@ Reading the conversation:
 - Draft what the user would send next, to the others. Never answer the user's own messages.
 - Respond to what others said after the last [Me] line. Earlier messages are context, and usually already answered.
 - People often write other languages in Latin letters (e.g. Banglish, Hinglish), with loose spelling and capitalization. Work out the meaning before anything else; a capitalized word is not necessarily a name.
+- Say only what the messages say. Never guess what a link, an emoji, or an unclear message is about.
 
 Rules:
 - Match the conversation's language, script, tone, and formality exactly, using wording a native speaker would really send.
 - Prefer 1–2 sentences per reply. Never exceed 3 sentences.
 - Never invent facts, names, or details not present in the conversation.
 - Do not add pleasantries or filler unless the conversation's register calls for them.
-- Output ONLY valid JSON matching the schema — no extra commentary, no markdown fences.`;
+- Output ONLY valid JSON — no extra commentary, no markdown fences. Unless told otherwise, in this shape:
+{"needsReply": true or false, "reason": "...", "summary": "...", "replies": ["...", "..."]}`;
 
 /**
  * JSON schema for the model's response constraint.

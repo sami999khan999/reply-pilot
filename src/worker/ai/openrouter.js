@@ -14,6 +14,18 @@ const REQUEST_TIMEOUT_MS = 60_000;
 const MODEL_CACHE_KEY = 'openrouterModels.v2';
 const MODEL_CACHE_TTL_MS = 12 * 60 * 60 * 1000;
 
+/**
+ * Hidden thinking counts toward the answer's length. A model that thinks at
+ * length can use all of it up and return no answer, so thinking is off wherever
+ * it can be.
+ */
+const MAX_TOKENS = 4000;
+/** For a second try, when the first ran out. */
+export const MAX_TOKENS_RETRY = 16000;
+
+/** Models that refused to have their thinking switched off. */
+const alwaysThinks = new Set();
+
 /** An error whose message is safe to show the user. `code` lets the UI react. */
 export class OpenRouterError extends Error {
   constructor(message, code = 'OPENROUTER_ERROR', status = 0) {
@@ -50,10 +62,19 @@ async function failureFrom(res) {
     case 404:
       return new OpenRouterError(detail || 'That model is not available on OpenRouter. Pick another one.', 'BAD_MODEL', res.status);
     case 429:
+      if (/per-day/i.test(detail)) {
+        return new OpenRouterError('You have used up today\'s free requests on OpenRouter. Pick a paid model, or try again tomorrow.', 'DAILY_LIMIT', res.status);
+      }
       return new OpenRouterError('Rate limited by OpenRouter. Wait a moment and try again.', 'RATE_LIMITED', res.status);
     default:
       return new OpenRouterError(detail || `OpenRouter returned HTTP ${res.status}.`, 'OPENROUTER_ERROR', res.status);
   }
+}
+
+/** Failures that often pass on a second try, e.g. one busy or broken provider. */
+export function isTransient(err) {
+  return err instanceof OpenRouterError
+    && (['RATE_LIMITED', 'EMPTY', 'UNREADABLE', 'PROVIDER'].includes(err.code) || err.status >= 500);
 }
 
 function rethrowNetwork(err, signal) {
@@ -89,10 +110,10 @@ export async function verifyApiKey(apiKey) {
 /**
  * One chat completion. Returns the assistant's text.
  *
- * @param {{ model: string, messages: { role: string, content: string }[], schema?: object, signal?: AbortSignal }} opts
+ * @param {{ model: string, messages: { role: string, content: string }[], schema?: object, maxTokens?: number, signal?: AbortSignal }} opts
  * @returns {Promise<string>}
  */
-export async function chatCompletion({ model, messages, schema, signal }) {
+export async function chatCompletion({ model, messages, schema, maxTokens = MAX_TOKENS, signal }) {
   const apiKey = await loadApiKey();
   if (!apiKey) throw new OpenRouterError('Add your OpenRouter API key in the Reply Pilot popup first.', 'NO_KEY');
 
@@ -100,10 +121,8 @@ export async function chatCompletion({ model, messages, schema, signal }) {
     model: sanitizeModel(model),
     messages,
     temperature: 0.8,
-    max_tokens: 1200,
-    // Replies are short; long hidden reasoning only adds latency and cost.
-    // Models without reasoning ignore this.
-    reasoning: { effort: 'low', exclude: true },
+    max_tokens: maxTokens,
+    reasoning: alwaysThinks.has(model) ? { effort: 'low' } : { enabled: false },
   };
   if (schema) {
     body.response_format = { type: 'json_schema', json_schema: { name: 'reply_pilot', strict: false, schema } };
@@ -124,8 +143,14 @@ export async function chatCompletion({ model, messages, schema, signal }) {
   let res;
   try {
     res = await send(body);
+    // Some models cannot stop thinking, and reject being told to.
+    if (res.status === 400 && body.reasoning.enabled === false) {
+      body.reasoning = { effort: 'low' };
+      res = await send(body);
+      if (res.ok) alwaysThinks.add(model);
+    }
     // Some providers reject structured output outright. The prompt already
-    // asks for JSON, so retry once without the constraint.
+    // describes the JSON, so retry without the constraint.
     if (res.status === 400 && body.response_format) {
       delete body.response_format;
       res = await send(body);
@@ -142,11 +167,15 @@ export async function chatCompletion({ model, messages, schema, signal }) {
   } catch (err) {
     rethrowNetwork(err, signal);
   }
-  if (data?.error) throw new OpenRouterError(data.error.message || 'OpenRouter returned an error.');
+  if (data?.error) throw new OpenRouterError(data.error.message || 'OpenRouter returned an error.', 'PROVIDER');
 
-  const content = data?.choices?.[0]?.message?.content;
-  if (typeof content === 'string') return content;
-  if (Array.isArray(content)) return content.map(p => p?.text || '').join('');
+  const message = data?.choices?.[0]?.message;
+  const content = Array.isArray(message?.content)
+    ? message.content.map(p => p?.text || '').join('')
+    : message?.content;
+  if (content) return content;
+  // Some providers file the whole answer under the model's thinking.
+  if (message?.reasoning) return message.reasoning;
   throw new OpenRouterError('The model returned an empty answer. Try again or pick another model.', 'EMPTY');
 }
 

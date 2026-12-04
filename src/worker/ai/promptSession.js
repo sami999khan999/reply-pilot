@@ -8,7 +8,7 @@
  */
 
 import { SYSTEM_PROMPT, buildResponseSchema } from './prompts.js';
-import { chatCompletion } from './openrouter.js';
+import { chatCompletion, isTransient, OpenRouterError, MAX_TOKENS_RETRY } from './openrouter.js';
 
 /**
  * The current conversation: the model and the message turns so far.
@@ -19,19 +19,33 @@ let _session = null;
 /** Rebuild rather than keep growing a follow-up history past this many characters. */
 const MAX_HISTORY_CHARS = 120_000;
 
+/** Pause before the second try, so a rate limit has a chance to clear. */
+const RETRY_DELAY_MS = 1500;
+
 /** @returns {boolean} whether a follow-up-able session is held. */
 export function hasSession() {
   return _session !== null;
 }
 
 /**
- * Prompts for a fresh set of replies on a new session.
+ * Prompts for a fresh set of replies on a new session. Tries twice: free models
+ * in particular fail or answer in the wrong shape now and then.
  *
  * @param {string} payload
  * @param {{ model: string, replyCount?: number, forceReply?: boolean, signal?: AbortSignal }} opts
  * @returns {Promise<{ needsReply: boolean, reason: string, summary: string, replies: string[] }>}
  */
 export async function promptForReplies(payload, opts) {
+  try {
+    return await askForReplies(payload, opts);
+  } catch (err) {
+    if (!isTransient(err)) throw err;
+    if (err.code === 'RATE_LIMITED') await new Promise(resolve => setTimeout(resolve, RETRY_DELAY_MS));
+    return askForReplies(payload, { ...opts, maxTokens: MAX_TOKENS_RETRY });
+  }
+}
+
+async function askForReplies(payload, opts) {
   destroySession();
 
   const messages = [
@@ -42,21 +56,24 @@ export async function promptForReplies(payload, opts) {
     model: opts.model,
     messages,
     schema: buildResponseSchema(opts.replyCount ?? 3, opts.forceReply),
+    maxTokens: opts.maxTokens,
     signal: opts.signal,
   });
 
-  _session = { model: opts.model, messages: [...messages, { role: 'assistant', content: raw }] };
-
   const parsed = parseJSON(raw, null);
-  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-    destroySession();
-    throw new Error('The model sent back an answer that could not be read. Try again, or pick another model.');
+  const replies = cleanReplies(parsed?.replies, opts.replyCount ?? 3);
+  const needsReply = parsed?.needsReply !== false;
+  // Drafts may only be missing when none are needed and none were asked for.
+  if (!parsed || (replies.length === 0 && (needsReply || opts.forceReply))) {
+    throw new OpenRouterError('The model sent back an answer that could not be read. Try again, or pick another model.', 'UNREADABLE');
   }
+
+  _session = { model: opts.model, messages: [...messages, { role: 'assistant', content: raw }] };
   return {
-    needsReply: typeof parsed.needsReply === 'boolean' ? parsed.needsReply : true,
+    needsReply,
     reason: typeof parsed.reason === 'string' ? parsed.reason : '',
     summary: typeof parsed.summary === 'string' ? parsed.summary : '',
-    replies: cleanReplies(parsed.replies, opts.replyCount ?? 3),
+    replies,
   };
 }
 
@@ -120,7 +137,7 @@ function cleanReplies(value, max) {
 function parseJSON(raw, fallback) {
   if (!raw) return fallback;
 
-  const cleaned = raw.replace(/^\s*```(?:json)?\s*/i, '').replace(/\s*```\s*$/i, '').trim();
+  const cleaned = raw.replace(/<think>[\s\S]*?<\/think>/gi, '').replace(/^\s*```(?:json)?\s*/i, '').replace(/\s*```\s*$/i, '').trim();
   try {
     return JSON.parse(cleaned);
   } catch {

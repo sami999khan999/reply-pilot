@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <rect x="4" y="4" width="120" height="120" rx="30" fill="#ff9f4a"/>
+  <!-- speech bubble -->
+  <path d="M42 28h44a18 18 0 0 1 18 18v28a18 18 0 0 1-18 18H58l-18 14a3 3 0 0 1-4.8-2.4V91.2A18 18 0 0 1 24 74V46a18 18 0 0 1 18-18z" fill="#0b1020"/>
+  <!-- paper plane -->
+  <path d="M41 59 87 40 62 67z" fill="#ffc46b"/>
+  <path d="M62 67 87 40 75 82z" fill="#ff9a45"/>
+  <path d="M62 67 75 82 66 72.5 57 78z" fill="#e07a2c"/>
+</svg>

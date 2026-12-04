@@ -80,7 +80,7 @@ export const PANEL_CSS = /* css */`
     height: 52px;
     padding: 0;
     border-radius: 16px;
-    background: linear-gradient(135deg, var(--rp-accent) 0%, var(--rp-accent-2) 100%);
+    background: var(--rp-accent);
     border: none;
     cursor: grab;
     touch-action: none;

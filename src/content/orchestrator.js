@@ -21,12 +21,25 @@ import { requestModelList } from '../shared/models.js';
  */
 export function createOrchestrator({ adapter, panel, messageCache }) {
 
-  // Context from the most recent generate, so "Generate more" can re-send it if
-  // the (MV3) service worker was terminated and lost its warm session.
-  let lastGenerate = null;   // { messages, conversationType, myName, replyCount, referenceNote, model }
-  let shownReplies = [];     // every reply option shown so far (to avoid repeats)
-  let chatKey = null;        // the chat those replies were written for
-  let contextId = null;      // handle the worker holds this conversation under
+  /**
+   * @typedef {{
+   *   chatKey: string|null, // the chat it was written for
+   *   params: object,       // what Generate was pressed with
+   *   context: object,      // re-sent by "Generate more" if the worker lost its session
+   *   contextId: string,    // handle the worker holds this conversation under
+   *   result: object,       // verdict, reason and summary
+   *   rounds: string[][],   // the replies, one entry per press of Generate
+   * }} Generation
+   */
+
+  /**
+   * The last generation of each chat, so closing the panel loses nothing. Kept
+   * in this page's memory only: message content is never written to storage.
+   * @type {Map<string, Generation>}
+   */
+  const saved = new Map();
+  /** @type {Generation|null} the one the panel is about */
+  let current = null;
   let inFlight = null;       // requestId of the request currently running, if any
 
   /** A new id per request, so the worker can be told to abandon one by name. */
@@ -34,15 +47,46 @@ export function createOrchestrator({ adapter, panel, messageCache }) {
     return (crypto.randomUUID?.() ?? `rp-${Date.now()}-${Math.random().toString(36).slice(2)}`);
   }
 
-  /**
-   * Opens the panel to its launch/config screen (no generation yet).
-   * Generation only starts when the user presses the Generate button.
-   */
-  async function openConfig() {
+  /** Opens the panel on this chat's last replies, or the launch screen if it has none. */
+  function open() {
+    current = saved.get(adapter.chatKey()) ?? null;
     panel.open();
+    if (current) showReplies(); else showConfig();
+  }
+
+  /** Renders the current generation, every round of it. */
+  function showReplies() {
+    if (!current) return;
+    const { params, context, result, rounds } = current;
+    panel.showResults({
+      ...result,
+      historyNote: chatMovedOn(context.messages)
+        ? 'There are newer messages since these were drafted.'
+        : result.historyNote,
+      replies: rounds[0],
+      replyCount: context.replyCount,
+      onDraftAnyway: () => onGenerate({ ...params, ignoreClassification: true }),
+    });
+    for (const replies of rounds.slice(1)) panel.appendReplies(replies, { reveal: false });
+  }
+
+  /** @param {import('./adapters/base.js').Message[]} messages what was read back then */
+  function chatMovedOn(messages) {
+    const then = messages.at(-1);
+    const now = messageCache.read(1).messages.at(-1);
+    return now !== undefined && (now.text !== then.text || now.isMe !== then.isMe);
+  }
+
+  /**
+   * The launch/config screen. Generation only starts when the user presses the
+   * Generate button.
+   */
+  async function showConfig() {
+    onCancel(); // leaving the replies abandons a "Generate more"
     const settings = await getSettings();
     panel.showConfig(settings, {
       onGenerate: (params) => onGenerate(params),
+      hasReplies: current !== null,
     });
     requestModelList().then(models => { if (models.length) panel.setModels(models); });
   }
@@ -122,11 +166,14 @@ export function createOrchestrator({ adapter, panel, messageCache }) {
 
       // messageCount caps the window — your own messages and everyone else's
       // both count toward the total. Reads what the app has rendered plus what
-      // the cache has banked; never scrolls the conversation.
+      // the cache has banked, after loading more if that falls short.
+      await messageCache.loadOlder(messageCount, stale);
+      if (stale()) return;
+
       // No need to pause the cache's harvester: `read` is synchronous, and
       // harvests are scheduled through timers, so neither can interleave.
       const { messages: read, available } = messageCache.read(messageCount);
-      chatKey = adapter.chatKey();
+      const chatKey = adapter.chatKey();
 
       // One answer for the whole conversation: rows banked earlier may disagree.
       const isGroup = adapter.isGroupChat(read);
@@ -140,9 +187,10 @@ export function createOrchestrator({ adapter, panel, messageCache }) {
         return;
       }
 
-      // We deliberately do not scroll to close a shortfall — say so instead.
       const historyNote = available < messageCount
-        ? `Read ${available} of the ${messageCount} requested — scroll up in the chat to load more history.`
+        ? `Read ${available} of the ${messageCount} requested. ` + (adapter.hasStableTimestamps
+          ? 'The chat did not load any more.'
+          : 'Scroll up in the chat to load more.')
         : '';
 
       // ── 3. Hand off to the worker ────────────────────────────────────────
@@ -153,11 +201,6 @@ export function createOrchestrator({ adapter, panel, messageCache }) {
 
       const myName = adapter.getMyName();
       const conversationType = isGroup ? 'group' : 'direct';
-
-      // Remember the context so "Generate more" can rebuild if the worker's
-      // warm session is lost (MV3 termination).
-      lastGenerate = { messages, conversationType, myName, replyCount, referenceNote, model };
-      shownReplies = [];
 
       const result = await workerMessage('GENERATE', {
         requestId,
@@ -171,20 +214,23 @@ export function createOrchestrator({ adapter, panel, messageCache }) {
       });
       if (stale()) return;
 
-      contextId = result.contextId;
-      shownReplies = [...(result.replies || [])];
-
-      // ── 4. Render results ────────────────────────────────────────────────
-      panel.showResults({
-        needsReply: result.needsReply,
-        confidence: result.confidence,
-        reason: result.reason,
-        summary: result.summary,
-        replies: result.replies || [],
-        replyCount,
-        historyNote,
-        onDraftAnyway: () => onGenerate({ ...params, ignoreClassification: true }),
-      });
+      // ── 4. Keep and render the results ───────────────────────────────────
+      current = {
+        chatKey,
+        params,
+        context: { messages, conversationType, myName, replyCount, referenceNote, model },
+        contextId: result.contextId,
+        result: {
+          needsReply: result.needsReply,
+          confidence: result.confidence,
+          reason: result.reason,
+          summary: result.summary,
+          historyNote,
+        },
+        rounds: [result.replies || []],
+      };
+      if (chatKey !== null) saved.set(chatKey, current);
+      showReplies();
 
     } catch (err) {
       if (stale()) return; // we asked for this — not an error to report
@@ -202,10 +248,13 @@ export function createOrchestrator({ adapter, panel, messageCache }) {
    * worker can rebuild even if its warm session was terminated.
    */
   async function onGenerateMore() {
-    if (!lastGenerate) {
+    const generation = current;
+    if (!generation) {
       panel.showToast('Generate replies first.');
       return;
     }
+    const { context } = generation;
+    const previousReplies = generation.rounds.flat();
     onCancel(); // supersede anything still running
 
     const requestId = nextRequestId();
@@ -216,10 +265,10 @@ export function createOrchestrator({ adapter, panel, messageCache }) {
       // the common case sends a handle rather than the whole thread again.
       let result = await workerMessage('GENERATE_MORE', {
         requestId,
-        contextId,
-        replyCount: lastGenerate.replyCount,
-        referenceNote: lastGenerate.referenceNote,
-        previousReplies: shownReplies,
+        contextId: generation.contextId,
+        replyCount: context.replyCount,
+        referenceNote: context.referenceNote,
+        previousReplies,
       }, { allowFailure: true });
 
       // Only when the worker was torn down between clicks does the full context
@@ -227,14 +276,14 @@ export function createOrchestrator({ adapter, panel, messageCache }) {
       if (result?.code === 'CONTEXT_LOST') {
         result = await workerMessage('GENERATE_MORE', {
           requestId,
-          replyCount: lastGenerate.replyCount,
-          referenceNote: lastGenerate.referenceNote,
-          previousReplies: shownReplies,
+          replyCount: context.replyCount,
+          referenceNote: context.referenceNote,
+          previousReplies,
           context: {
-            messages: lastGenerate.messages,
-            conversationType: lastGenerate.conversationType,
-            myName: lastGenerate.myName,
-            model: lastGenerate.model,
+            messages: context.messages,
+            conversationType: context.conversationType,
+            myName: context.myName,
+            model: context.model,
           },
         });
       } else if (!result?.ok) {
@@ -245,10 +294,10 @@ export function createOrchestrator({ adapter, panel, messageCache }) {
 
       // The worker hands back the handle it now holds the conversation under —
       // after a cold rebuild that is a new one.
-      if (result.contextId) contextId = result.contextId;
+      if (result.contextId) generation.contextId = result.contextId;
 
       const replies = result.replies || [];
-      shownReplies = [...shownReplies, ...replies];
+      if (replies.length > 0) generation.rounds.push(replies);
       panel.appendReplies(replies);
     } catch (err) {
       if (inFlight !== requestId) return;
@@ -264,7 +313,7 @@ export function createOrchestrator({ adapter, panel, messageCache }) {
    * @param {string} text
    */
   function onInsert(text) {
-    if (adapter.chatKey() !== chatKey) {
+    if (adapter.chatKey() !== current?.chatKey) {
       panel.showToast('You switched chats. This reply was for the other one.');
       return;
     }
@@ -293,5 +342,5 @@ export function createOrchestrator({ adapter, panel, messageCache }) {
     });
   }
 
-  return { openConfig, onGenerate, onGenerateMore, onInsert, onCancel };
+  return { open, showConfig, showReplies, onGenerate, onGenerateMore, onInsert, onCancel };
 }

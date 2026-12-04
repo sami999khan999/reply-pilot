@@ -273,6 +273,9 @@ export const PANEL_CSS = /* css */`
   .rp-panel-body-area { flex: 1; min-height: 0; }
   .rp-panel-body { padding: 10px 14px 16px; }
 
+  .rp-panel-nav { padding: 6px 14px 4px; flex-shrink: 0; }
+  .rp-panel-nav:empty { display: none; }
+
   .rp-panel-footer {
     padding: 10px 14px 14px;
     border-top: 1px solid var(--rp-border);
@@ -394,12 +397,11 @@ export const PANEL_CSS = /* css */`
 
   .rp-reply-status.needed     { background: color-mix(in srgb, var(--rp-success) 9%, var(--rp-surface)); border-color: color-mix(in srgb, var(--rp-success) 30%, transparent); }
   .rp-reply-status.optional   { background: color-mix(in srgb, var(--rp-warn) 9%, var(--rp-surface));    border-color: color-mix(in srgb, var(--rp-warn) 30%, transparent); }
-  .rp-reply-status.not-needed { background: color-mix(in srgb, var(--rp-error) 8%, var(--rp-surface));   border-color: color-mix(in srgb, var(--rp-error) 28%, transparent); }
 
   .rp-reply-status .rp-status-icon { width: 19px; height: 19px; flex-shrink: 0; margin-top: 1px; stroke: currentColor; }
   .needed .rp-status-icon     { color: var(--rp-success); }
   .optional .rp-status-icon   { color: var(--rp-warn); }
-  .not-needed .rp-status-icon { color: var(--rp-error); }
+  .not-needed .rp-status-icon { color: var(--rp-muted); }
 
   .rp-reply-status .rp-status-text { font-size: 12.5px; color: var(--rp-muted); line-height: 1.5; }
   .rp-reply-status .rp-status-text strong { display: block; font-size: 13.5px; font-weight: 700; color: var(--rp-text); margin-bottom: 1px; }

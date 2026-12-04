@@ -36,8 +36,8 @@ import { MESSAGE_COUNT_MAX } from '../shared/settings.js';
     probe: () => adapter.getMessageList() || document.body,
   });
 
-  // Banks messages as the host app renders them, so Generate never has to
-  // scroll the conversation to find history.
+  // Banks messages as the host app renders them, so Generate rarely has to
+  // load older ones itself.
   const messageCache = createMessageCache({ adapter, capacity: MESSAGE_COUNT_MAX });
 
   let panelOpen = false;
@@ -64,6 +64,12 @@ import { MESSAGE_COUNT_MAX } from '../shared/settings.js';
       onInsert(text) {
         orchestrator.onInsert(text);
       },
+      onShowConfig() {
+        orchestrator.showConfig();
+      },
+      onShowReplies() {
+        orchestrator.showReplies();
+      },
       onRetry() {
         panelOpen = true;
         syncFab();
@@ -86,7 +92,7 @@ import { MESSAGE_COUNT_MAX } from '../shared/settings.js';
       lifecycle.tick(); // notice a chat switch now, not after the panel has opened
       panelOpen = true;
       syncFab();
-      ensureUI().orchestrator.openConfig();
+      ensureUI().orchestrator.open();
     },
   });
   fab.setVisible(false);

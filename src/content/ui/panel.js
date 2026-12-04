@@ -15,6 +15,8 @@
  *   onClose: () => void,
  *   onGenerateMore: () => void | Promise<void>,
  *   onInsert: (text: string) => void,
+ *   onShowConfig: () => void,
+ *   onShowReplies: () => void,
  *   onRetry?: () => void,
  * }} opts
  */
@@ -39,12 +41,13 @@ const ICON_SEND = '<svg viewBox="0 0 24 24"><path d="M22 2L11 13M22 2L15 22l-4-9
 const ICON_COPY = '<svg viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>';
 const ICON_TICK = '<svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg>';
 const ICON_REFRESH = '<svg viewBox="0 0 24 24"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 .49-3.4"/></svg>';
+const ICON_BACK = '<svg viewBox="0 0 24 24"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>';
 const ICON_ALERT = '<svg class="rp-status-icon" viewBox="0 0 24 24" fill="none" stroke-width="2.5" stroke-linecap="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>';
 const ICON_CHECK = '<svg class="rp-status-icon" viewBox="0 0 24 24" fill="none" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>';
 
 const COPIED_RESET_MS = 1800;
 
-export function createPanel(shadow, { onClose, onGenerateMore, onInsert, onRetry }) {
+export function createPanel(shadow, { onClose, onGenerateMore, onInsert, onShowConfig, onShowReplies, onRetry }) {
   // ── Panel shell ────────────────────────────────────────────────────────────
   const panel = document.createElement('div');
   panel.id = 'rp-panel';
@@ -69,6 +72,7 @@ export function createPanel(shadow, { onClose, onGenerateMore, onInsert, onRetry
         </button>
       </div>
     </div>
+    <div class="rp-panel-nav" id="rp-panel-nav"></div>
     <div class="rp-panel-body scroll" data-scroll-area="rp-panel-body-area" id="rp-panel-body"></div>
     <div class="rp-panel-footer" id="rp-panel-footer" style="display:none;"></div>
   `;
@@ -77,6 +81,7 @@ export function createPanel(shadow, { onClose, onGenerateMore, onInsert, onRetry
 
   const body = panel.querySelector('#rp-panel-body');
   const footer = panel.querySelector('#rp-panel-footer');
+  const nav = panel.querySelector('#rp-panel-nav');
   enhanceScroll(body);
 
   // ── State ──────────────────────────────────────────────────────────────────
@@ -106,6 +111,8 @@ export function createPanel(shadow, { onClose, onGenerateMore, onInsert, onRetry
       case 'copy':         copyReply(el); break;
       case 'generate':     onGenerateConfig?.(readConfig()); break;
       case 'more':         generateMore(el); break;
+      case 'show-config':  onShowConfig(); break;
+      case 'show-replies': onShowReplies(); break;
       case 'draft-anyway': onDraftAnyway?.(); break;
       case 'retry':
         if (onRetry) onRetry();
@@ -126,11 +133,12 @@ export function createPanel(shadow, { onClose, onGenerateMore, onInsert, onRetry
   /**
    * Launch/config screen. Nothing generates until the user presses Generate.
    * @param {{ messageCount: number, replyCount: number, referenceNote: string, model: string }} settings
-   * @param {{ onGenerate: (params: object) => void }} handlers
+   * @param {{ onGenerate: (params: object) => void, hasReplies?: boolean }} handlers
    */
   function showConfig(settings, handlers) {
     resetState();
     onGenerateConfig = handlers.onGenerate;
+    if (handlers.hasReplies) showNav('show-replies', 'Back to replies');
 
     const mc = clampMessageCount(settings.messageCount);
     const rc = clampReplyCount(settings.replyCount);
@@ -242,6 +250,7 @@ export function createPanel(shadow, { onClose, onGenerateMore, onInsert, onRetry
 
     resetState();
     onDraftAnyway = result.onDraftAnyway || null;
+    showNav('show-config', 'Back to options');
     if (replyCount) currentReplyCount = clampReplyCount(replyCount);
 
     body.appendChild(renderStatus(needsReply, confidence, reason));
@@ -273,7 +282,7 @@ export function createPanel(shadow, { onClose, onGenerateMore, onInsert, onRetry
   }
 
   /** Appends a new batch of reply cards below the existing ones. */
-  function appendReplies(replies = []) {
+  function appendReplies(replies = [], { reveal = true } = {}) {
     if (replies.length === 0) return;
     batchCount++;
 
@@ -286,11 +295,12 @@ export function createPanel(shadow, { onClose, onGenerateMore, onInsert, onRetry
 
     showFooter();
     // Scrolling into view beats reading scrollHeight, which forces a layout.
-    (firstCard || divider).scrollIntoView({ block: 'nearest' });
+    if (reveal) (firstCard || divider).scrollIntoView({ block: 'nearest' });
   }
 
   function showError(title = 'Something went wrong', desc = '') {
     resetState();
+    showNav('show-config', 'Back to options');
     body.innerHTML = `
       <div class="rp-error-state">
         <div class="rp-error-icon">
@@ -329,7 +339,18 @@ export function createPanel(shadow, { onClose, onGenerateMore, onInsert, onRetry
     modelPicker = null;
     footer.style.display = 'none';
     footer.replaceChildren();
+    nav.replaceChildren();
     body.replaceChildren();
+    body.scrollTop = 0; // every screen starts at its top
+  }
+
+  /** The way back to the other screen, above the scrolling part of the panel. */
+  function showNav(action, label) {
+    const btn = makeEl('button', 'rp-btn rp-btn-ghost');
+    btn.dataset.action = action;
+    btn.innerHTML = ICON_BACK;
+    btn.appendChild(document.createTextNode(label));
+    nav.replaceChildren(btn);
   }
 
   function renderStatus(needsReply, confidence, reason) {
@@ -340,7 +361,6 @@ export function createPanel(shadow, { onClose, onGenerateMore, onInsert, onRetry
     if (!needsReply) {
       cls = 'not-needed';
       title = 'No reply needed';
-      icon = ICON_ALERT;
     } else if (confidence === 'low') {
       cls = 'optional';
       title = 'A short reply is optional';
@@ -413,8 +433,9 @@ export function createPanel(shadow, { onClose, onGenerateMore, onInsert, onRetry
     try {
       await onGenerateMore();
     } finally {
-      // appendReplies rebuilds the footer on success; this covers failures.
-      showFooter();
+      // appendReplies rebuilds the footer on success; this covers failures. If
+      // the button is gone, so may be the screen it belonged to.
+      if (btn.isConnected) showFooter();
     }
   }
 

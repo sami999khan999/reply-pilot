@@ -10,7 +10,8 @@
  * So we stop asking for history and start noticing it. A scoped observer on the
  * message list banks rows as the app renders them naturally — on open, on scroll,
  * on receive — into a per-chat buffer. Over a session that buffer holds far more
- * than any single scrape asks for, and Generate never has to scroll.
+ * than any single scrape asks for, so Generate rarely has to load more (see
+ * `loadOlder`).
  *
  * Everything here is arranged so the observer callback is O(1): it sets a flag
  * and schedules an idle harvest. No work happens on the app's critical path.
@@ -21,6 +22,11 @@ const HARVEST_DELAY_MS = 250;
 
 /** Upper bound on an idle callback's wait, so a busy page still gets harvested. */
 const HARVEST_TIMEOUT_MS = 2000;
+
+/** Limits on loading older messages: how many times, and how long to wait for each. */
+const MAX_LOADS = 5;
+const LOAD_WAIT_MS = 1200;
+const LOAD_POLL_MS = 100;
 
 const requestIdle = typeof requestIdleCallback === 'function'
   ? requestIdleCallback
@@ -151,7 +157,7 @@ export function createMessageCache({ adapter, capacity }) {
    * what is banked with a fresh read of what is rendered right now.
    *
    * `available` is how many we could actually find. When it falls short of
-   * `limit`, the caller tells the user rather than scrolling to close the gap.
+   * `limit`, the caller can ask for more with `loadOlder`.
    *
    * @param {number} limit
    * @returns {{ messages: import('../adapters/base.js').Message[], available: number, requested: number }}
@@ -177,5 +183,44 @@ export function createMessageCache({ adapter, capacity }) {
     };
   }
 
-  return { start, stop, reset, read, get size() { return store.length; } };
+  /**
+   * Has the app load older messages until `limit` are known, the way the user
+   * would: by scrolling up. Only runs when too few are known, stops as soon as a
+   * scroll brings nothing new, and puts the conversation back where it was.
+   *
+   * @param {number} limit
+   * @param {() => boolean} cancelled
+   */
+  async function loadOlder(limit, cancelled) {
+    if (!mergeable) return;
+
+    let known = read(limit).available;
+    if (known >= limit) return;
+
+    let scroller = null;
+    let fromBottom = 0;
+
+    for (let i = 0; i < MAX_LOADS && known < limit && !cancelled(); i++) {
+      // Looked up here, not once: a chat still opening has nothing to scroll yet.
+      if (!scroller?.isConnected) {
+        scroller = adapter.getScroller();
+        if (scroller) fromBottom = scroller.scrollHeight - scroller.scrollTop;
+      }
+      if (scroller) {
+        scroller.scrollTop = 1; // already at the top, 0 alone would be no scroll at all
+        scroller.scrollTop = 0;
+      }
+
+      const before = known;
+      for (let waited = 0; waited < LOAD_WAIT_MS && known === before && !cancelled(); waited += LOAD_POLL_MS) {
+        await new Promise(resolve => setTimeout(resolve, LOAD_POLL_MS));
+        known = read(limit).available;
+      }
+      if (known === before) break;
+    }
+
+    if (scroller) scroller.scrollTop = scroller.scrollHeight - fromBottom;
+  }
+
+  return { start, stop, reset, read, loadOlder, get size() { return store.length; } };
 }

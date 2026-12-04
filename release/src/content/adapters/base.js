@@ -54,6 +54,12 @@ export class BaseAdapter {
   getMessageList() { throw new Error('getMessageList not implemented'); }
 
   /**
+   * The element that scrolls the conversation, if it scrolls.
+   * @returns {Element|null}
+   */
+  getScroller() { return null; }
+
+  /**
    * Whether the platform exposes a real per-message timestamp. When false,
    * ordering is positional and only valid within a single scrape, so history
    * from separate scrapes cannot be merged.
@@ -79,7 +85,7 @@ export class BaseAdapter {
 
   /**
    * Reads the most recent rendered messages. Never scrolls the host app: see
-   * `logic/messageCache.js` for how older history is accumulated instead.
+   * `logic/messageCache.js` for how older history is reached.
    * @param {{ maxMessages?: number }} [opts]
    * @returns {Promise<Message[]>}
    */

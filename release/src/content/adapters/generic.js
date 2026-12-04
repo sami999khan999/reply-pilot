@@ -48,6 +48,18 @@ export class GenericAdapter extends BaseAdapter {
 
   getMessageList() { return this._list(); }
   getComposerBox() { return this._composer(); }
+
+  /** The element that scrolls the conversation: around the rows, not always the list itself. */
+  getScroller() {
+    const list = this._list();
+    if (!list) return null;
+    let el = queryAllFirst(selectorsFor(this.config, 'row'), list)[0] ?? list;
+    for (; el && el !== document.body; el = el.parentElement) {
+      if (el.scrollHeight > el.clientHeight && /auto|scroll/.test(getComputedStyle(el).overflowY)) return el;
+    }
+    return null;
+  }
+
   getHeader() { return this._header(); }
 
   isChatOpen() {

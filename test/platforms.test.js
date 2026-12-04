@@ -238,3 +238,50 @@ test('WhatsApp dates are read in the order the locale writes them', async () => 
   assert.equal(toTimestamp('14:15', '2026-12-03', true), at(2026, 11, 3, 14, 15));
   assert.equal(toTimestamp('soon', 'today', true), null);
 });
+
+test('a chat still opening is waited for', { skip: SKIP_BROWSER }, async () => {
+  const count = await inWhatsApp(async ([empty, full]) => {
+    document.body.innerHTML = empty;
+    const { detect } = await import('/src/content/detector.js');
+    const { createMessageCache } = await import('/src/content/logic/messageCache.js');
+    const cache = createMessageCache({ adapter: detect(location).adapter, capacity: 60 });
+    setTimeout(() => { document.body.innerHTML = full; }, 300);
+    await cache.loadOlder(20, () => false);
+    return cache.read(20).available;
+  }, [waChat('Rafi', []), waChat('Rafi', [waRow(false, '2:16 PM, 12/4/2026] Rafi', 'hi')])]);
+  assert.equal(count, 1);
+});
+
+test('older messages are loaded when too few are rendered, and the view is restored', { skip: SKIP_BROWSER }, async () => {
+  const rows = Array.from({ length: 30 }, (_, i) =>
+    waRow(false, `2:${String(10 + i)} PM, 12/4/2026] Rafi`, `message ${i}`).replace('<div role="row"', '<div style="height:60px" role="row"'));
+  const result = await inWhatsApp(async ([html, all]) => {
+    document.body.innerHTML = html;
+    const list = document.querySelector('[role="application"]');
+    list.style.cssText = 'height:200px;overflow-y:auto;overflow-anchor:none';
+    let shown = 5;
+    list.addEventListener('scroll', () => {
+      if (list.scrollTop > 0 || shown >= all.length) return;
+      setTimeout(() => { // the app renders another batch, as WhatsApp does
+        shown = Math.min(all.length, shown + 8);
+        list.innerHTML = all.slice(-shown).join('');
+      }, 50);
+    });
+    list.scrollTop = list.scrollHeight;
+
+    const { detect } = await import('/src/content/detector.js');
+    const { createMessageCache } = await import('/src/content/logic/messageCache.js');
+    const cache = createMessageCache({ adapter: detect(location).adapter, capacity: 60 });
+    const before = cache.read(20).available;
+    await cache.loadOlder(20, () => false);
+    const { messages } = cache.read(20);
+    const atBottom = Math.abs(list.scrollHeight - list.scrollTop - list.clientHeight) < 2;
+    await cache.loadOlder(60, () => false); // more than exist: must give up, not hang
+    return { before, texts: messages.map(m => m.text), atBottom, all: cache.read(60).available };
+  }, [waChat('Rafi', rows.slice(-5)), rows]);
+
+  assert.equal(result.before, 5);
+  assert.deepEqual(result.texts, Array.from({ length: 20 }, (_, i) => `message ${i + 10}`));
+  assert.ok(result.atBottom, 'the conversation is back where it was');
+  assert.equal(result.all, 30);
+});

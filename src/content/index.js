@@ -83,6 +83,7 @@ import { MESSAGE_COUNT_MAX } from '../shared/settings.js';
   const fab = createFAB(shadow, {
     onClick() {
       if (panelOpen) return; // hidden while open, but guard anyway
+      lifecycle.tick(); // notice a chat switch now, not after the panel has opened
       panelOpen = true;
       syncFab();
       ensureUI().orchestrator.openConfig();
@@ -91,8 +92,9 @@ import { MESSAGE_COUNT_MAX } from '../shared/settings.js';
   fab.setVisible(false);
 
   // ── Recurring work: one visibility-gated ticker, no DOM observers ──────────
-  createLifecycle({
+  const lifecycle = createLifecycle({
     isChatOpen: () => adapter.isChatOpen(),
+    chatKey: () => adapter.chatKey(),
 
     onChatStateChange(open) {
       chatOpen = open;
@@ -112,7 +114,7 @@ import { MESSAGE_COUNT_MAX } from '../shared/settings.js';
     },
 
     onNavigate() {
-      // SPA route change — the previous chat's cached elements, per-chat
+      // A different chat — the previous chat's cached elements, per-chat
       // invariants and banked history no longer describe what's on screen.
       adapter.invalidate();
       theme.refresh();

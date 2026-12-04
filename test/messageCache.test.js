@@ -65,6 +65,17 @@ test('merged history comes back in timestamp order', () => {
   assert.deepEqual(messages.map(m => m.id), ['1', '2', '3']);
 });
 
+test('messages sharing a minute keep the order the page shows them in', () => {
+  const adapter = fakeAdapter();
+  const cache = createMessageCache({ adapter, capacity: 60 });
+
+  adapter.rendered = [msg('b', 10), msg('c', 10)];
+  cache.read(10);
+  adapter.rendered = [msg('a', 10), msg('b', 10)]; // scrolled up, 'c' unmounted
+
+  assert.deepEqual(cache.read(10).messages.map(m => m.id), ['a', 'b', 'c']);
+});
+
 test('repeated sightings of the same message are not duplicated', () => {
   const adapter = fakeAdapter();
   adapter.rendered = [msg('1', 10), msg('2', 20)];

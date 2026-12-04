@@ -31,9 +31,10 @@ export class GenericAdapter extends BaseAdapter {
     this._isGroup = cachedValue(() => this.readIsGroup());
 
     /**
-     * Parsed rows keyed by the element they came from. Rows are immutable once
-     * rendered, so re-scrapes and the cache's idle harvest never re-parse.
-     * @type {WeakMap<Element, object|null>}
+     * Parsed rows keyed by the element they came from, so re-scrapes and the
+     * cache's idle harvest only re-parse a row whose text has changed: edited,
+     * still rendering last time, or reused by the app for another message.
+     * @type {WeakMap<Element, { raw: string, item: object|null }>}
      */
     this._parsed = new WeakMap();
   }
@@ -62,6 +63,16 @@ export class GenericAdapter extends BaseAdapter {
     this._header.reset();
     this._myName.reset();
     this._isGroup.reset();
+    this._parsed = new WeakMap(); // rows were parsed with those invariants
+  }
+
+  /**
+   * Changes whenever a different conversation is open. The URL says so on most
+   * platforms; where it never changes, the chat's title has to. Null when that
+   * cannot be read right now.
+   */
+  chatKey() {
+    return this.config.singleUrl ? this.chatSignature() : location.href;
   }
 
   /** Identifies the open chat so one conversation's history never leaks into another's. */
@@ -124,11 +135,12 @@ export class GenericAdapter extends BaseAdapter {
    * @param {object} ctx
    */
   parseRow(row, ctx) {
+    const raw = row.textContent;
     const cached = this._parsed.get(row);
-    if (cached !== undefined) return cached;
+    if (cached !== undefined && cached.raw === raw) return cached.item;
 
     const item = this.buildRow(row, ctx);
-    this._parsed.set(row, item);
+    this._parsed.set(row, { raw, item });
     return item;
   }
 
@@ -270,7 +282,8 @@ export class GenericAdapter extends BaseAdapter {
     const now = Date.now();
     const n = parsed.length;
     const messages = [];
-    const seen = new Set();
+    /** @type {Map<string, Element>} */
+    const seen = new Map();
 
     // Most apps name the sender only on the first message of a run, so carry
     // the last known name forward rather than reporting "Unknown" repeatedly.
@@ -288,9 +301,13 @@ export class GenericAdapter extends BaseAdapter {
       // are never merged across time (see hasStableTimestamps).
       const ts = p.ts ?? (now - (n - 1 - i) * 60_000);
 
-      const id = makeMessageId(sender, p.ts ?? 0, `${p.text}|${p.quotedText || ''}`);
-      if (seen.has(id)) continue;
-      seen.add(id);
+      // The same words twice are two messages ("Ok" … "Ok"), unless one row is
+      // inside the other, which is one message matched twice.
+      const baseId = makeMessageId(sender, p.ts ?? 0, `${p.text}|${p.quotedText || ''}`);
+      if (seen.get(baseId)?.contains(p.row)) continue;
+      let id = baseId;
+      for (let copy = 2; seen.has(id); copy++) id = `${baseId}-${copy}`;
+      seen.set(id, p.row);
 
       messages.push({
         id,

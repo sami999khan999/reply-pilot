@@ -42,6 +42,13 @@ test('fenced or prose-wrapped JSON still parses', async () => {
   assert.deepEqual(result.replies, ['a'], 'capped at replyCount');
 });
 
+test('an unreadable answer is an error, not "reply needed"', async () => {
+  installFakeFetch({ reply: () => 'I cannot help with that.' });
+  const { promptForReplies, hasSession } = await loadModule();
+  await assert.rejects(promptForReplies('chat', { model: 'x/y' }), /could not be read/);
+  assert.equal(hasSession(), false);
+});
+
 test('generate more continues the same conversation', async () => {
   const calls = installFakeFetch();
   const { promptForReplies, promptForMoreReplies } = await loadModule();

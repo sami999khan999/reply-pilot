@@ -30,9 +30,10 @@ export class BaseAdapter {
 
   /**
    * Returns true if a group chat is open (vs 1:1).
+   * @param {Message[]} [_messages] what was read from it, as further evidence
    * @returns {boolean}
    */
-  isGroupChat() { throw new Error('isGroupChat not implemented'); }
+  isGroupChat(_messages) { throw new Error('isGroupChat not implemented'); }
 
   /**
    * Returns the display name of the current user (best-effort).
@@ -66,6 +67,12 @@ export class BaseAdapter {
    * @returns {string|null}
    */
   chatSignature() { return null; }
+
+  /**
+   * Changes whenever a different conversation is open. Null when unknown.
+   * @returns {string|null}
+   */
+  chatKey() { return null; }
 
   /** Drops cached elements and per-chat invariants. */
   invalidate() {}

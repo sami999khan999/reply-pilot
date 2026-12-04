@@ -27,7 +27,7 @@ export function classify(messages, { myName = 'Me' } = {}) {
     m.mentionsMe ||
     quotesMe(m.quotedText, myTexts) ||
     namesMe(m.text, myName) ||
-    m.text.includes('?') // a question was asked
+    asksSomething(m.text)
   ));
 
   if (addressedToMe) {
@@ -41,7 +41,7 @@ export function classify(messages, { myName = 'Me' } = {}) {
   // Rule 2: I sent the last message → usually no reply needed
   if (last.isMe) {
     // Exception: my last message was itself a question
-    if (last.text.includes('?')) {
+    if (asksSomething(last.text)) {
       return {
         needsReply: false,
         confidence: 'medium',
@@ -100,6 +100,11 @@ export function classify(messages, { myName = 'Me' } = {}) {
 }
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
+
+/** A question mark inside a link is not a question. */
+function asksSomething(text) {
+  return /[?？؟]/.test(text.replace(/https?:\/\/\S+/gi, ''));
+}
 
 /** A quote has to resemble one of my messages this closely to count as mine. */
 const QUOTE_MATCH_THRESHOLD = 0.7;

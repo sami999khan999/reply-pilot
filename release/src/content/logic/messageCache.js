@@ -43,8 +43,9 @@ export function createMessageCache({ adapter, capacity }) {
   let observed = null;
   /** @type {string|null} */
   let signature = null;
-  /** @type {Map<string, import('../adapters/base.js').Message>} */
-  const store = new Map();
+  /** Everything known about the open chat, oldest first. */
+  /** @type {import('../adapters/base.js').Message[]} */
+  let store = [];
 
   let idleHandle = null;
   let timerHandle = null;
@@ -63,22 +64,28 @@ export function createMessageCache({ adapter, capacity }) {
     const current = adapter.chatSignature();
     if (current === signature) return;
     signature = current;
-    store.clear();
+    store = [];
   }
 
-  function absorb(messages) {
-    for (let i = 0; i < messages.length; i++) {
-      const msg = messages[i];
-      // Re-inserting would not refresh insertion order, and the row is
-      // immutable anyway, so first sighting wins.
-      if (!store.has(msg.id)) store.set(msg.id, msg);
-    }
-    if (store.size <= capacity) return;
+  /**
+   * Merges one scrape: an unbroken run of messages, in the page's own order.
+   * Where it overlaps what is banked, that order wins. Timestamps can be as
+   * coarse as a minute, so they only place a run that overlaps nothing.
+   * @param {import('../adapters/base.js').Message[]} run
+   */
+  function absorb(run) {
+    if (run.length === 0) return;
 
-    // Over capacity: keep the newest, since that is what a scrape asks for.
-    const kept = [...store.values()].sort(byTimestamp).slice(-capacity);
-    store.clear();
-    for (let i = 0; i < kept.length; i++) store.set(kept[i].id, kept[i]);
+    const ids = new Set(run.map(m => m.id));
+    let start = store.findIndex(m => ids.has(m.id));
+    let end = store.findLastIndex(m => ids.has(m.id)) + 1;
+    if (start === -1) {
+      const later = store.findIndex(m => m.ts > run[run.length - 1].ts);
+      start = end = later === -1 ? store.length : later;
+    }
+
+    // Over capacity: keep the newest, since that is what a read asks for.
+    store = [...store.slice(0, start), ...run, ...store.slice(end)].slice(-capacity);
   }
 
   function harvest() {
@@ -133,7 +140,7 @@ export function createMessageCache({ adapter, capacity }) {
   }
 
   function reset() {
-    store.clear();
+    store = [];
     signature = null;
   }
 
@@ -163,21 +170,12 @@ export function createMessageCache({ adapter, capacity }) {
     syncSignature();
     absorb(fresh);
 
-    const merged = [...store.values()].sort(byTimestamp);
     return {
-      messages: merged.slice(-limit),
-      available: merged.length,
+      messages: store.slice(-limit),
+      available: store.length,
       requested: limit,
     };
   }
 
-  return { start, stop, reset, read, get size() { return store.size; } };
-}
-
-/**
- * @param {import('../adapters/base.js').Message} a
- * @param {import('../adapters/base.js').Message} b
- */
-function byTimestamp(a, b) {
-  return a.ts - b.ts;
+  return { start, stop, reset, read, get size() { return store.length; } };
 }

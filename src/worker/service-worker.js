@@ -234,7 +234,7 @@ function isAbort(err) {
 async function handleGenerate({
   messages,
   conversationType,
-  myName,
+  myName: reportedName,
   replyCount = 3,
   referenceNote = '',
   excludeReplies = [],
@@ -244,6 +244,8 @@ async function handleGenerate({
   // The content script passes the model picked on the panel; fall back to the
   // stored preference (the popup's choice) otherwise.
   const chosenModel = model ? sanitizeModel(model) : (await getSettings()).model;
+
+  const myName = resolveMyName(reportedName, messages);
 
   // Step 1: Heuristics — does this even need a reply, and what is it replying to?
   const classification = classify(messages, { myName });
@@ -297,6 +299,18 @@ async function handleGenerate({
     confidence: classification.confidence,
     model: chosenModel,
   };
+}
+
+/**
+ * Some apps (WhatsApp) never show the user's own name outside their messages.
+ * Without it, "Sami, can you…" does not read as addressing them.
+ * @param {string} name
+ * @param {import('../content/adapters/base.js').Message[]} messages
+ */
+function resolveMyName(name, messages) {
+  if (name && name !== 'Me') return name;
+  const own = messages.findLast(m => m.isMe)?.sender;
+  return own && !/^(me|you)\b/i.test(own) ? own : 'Me';
 }
 
 /**

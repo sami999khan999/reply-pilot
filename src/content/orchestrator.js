@@ -25,6 +25,7 @@ export function createOrchestrator({ adapter, panel, messageCache }) {
   // the (MV3) service worker was terminated and lost its warm session.
   let lastGenerate = null;   // { messages, conversationType, myName, replyCount, referenceNote, model }
   let shownReplies = [];     // every reply option shown so far (to avoid repeats)
+  let chatKey = null;        // the chat those replies were written for
   let contextId = null;      // handle the worker holds this conversation under
   let inFlight = null;       // requestId of the request currently running, if any
 
@@ -124,7 +125,12 @@ export function createOrchestrator({ adapter, panel, messageCache }) {
       // the cache has banked; never scrolls the conversation.
       // No need to pause the cache's harvester: `read` is synchronous, and
       // harvests are scheduled through timers, so neither can interleave.
-      const { messages, available } = messageCache.read(messageCount);
+      const { messages: read, available } = messageCache.read(messageCount);
+      chatKey = adapter.chatKey();
+
+      // One answer for the whole conversation: rows banked earlier may disagree.
+      const isGroup = adapter.isGroupChat(read);
+      const messages = read.map(m => ({ ...m, isGroup }));
 
       if (messages.length === 0) {
         panel.showError(
@@ -146,7 +152,7 @@ export function createOrchestrator({ adapter, panel, messageCache }) {
       panel.showLoading('Drafting replies…', `Sending to ${model} via OpenRouter`);
 
       const myName = adapter.getMyName();
-      const conversationType = adapter.isGroupChat() ? 'group' : 'direct';
+      const conversationType = isGroup ? 'group' : 'direct';
 
       // Remember the context so "Generate more" can rebuild if the worker's
       // warm session is lost (MV3 termination).
@@ -258,6 +264,10 @@ export function createOrchestrator({ adapter, panel, messageCache }) {
    * @param {string} text
    */
   function onInsert(text) {
+    if (adapter.chatKey() !== chatKey) {
+      panel.showToast('You switched chats. This reply was for the other one.');
+      return;
+    }
     const box = adapter.getComposerBox();
     const success = insertIntoComposer(box, text);
     if (success) {

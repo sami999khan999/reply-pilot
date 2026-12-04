@@ -49,7 +49,8 @@ export async function promptForReplies(payload, opts) {
 
   const parsed = parseJSON(raw, null);
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-    return { needsReply: true, reason: '', summary: '', replies: [] };
+    destroySession();
+    throw new Error('The model sent back an answer that could not be read. Try again, or pick another model.');
   }
   return {
     needsReply: typeof parsed.needsReply === 'boolean' ? parsed.needsReply : true,

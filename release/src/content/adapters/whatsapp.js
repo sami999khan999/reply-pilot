@@ -56,6 +56,14 @@ export class WhatsAppAdapter extends GenericAdapter {
     return isMe ? false : row.mentionsMe === true;
   }
 
+  /**
+   * WhatsApp names the sender of every message, so two people other than me is a
+   * group even when the header does not say so.
+   * @param {import('./base.js').Message[]} [messages]
+   */
+  isGroupChat(messages = []) {
+    return super.isGroupChat() || new Set(messages.filter(m => !m.isMe).map(m => m.sender)).size > 1;
+  }
 }
 
 // ── Pure helpers ─────────────────────────────────────────────────────────────
@@ -72,13 +80,34 @@ function parsePrePlainText(pre) {
 }
 
 /**
- * @param {string} time e.g. "12:01 PM"
- * @param {string} date e.g. "7/12/2026"
- * @returns {number}
+ * WhatsApp writes dates the way the user's locale does, so "3/12/2026" may be
+ * March or December, and `Date.parse` would always say March.
+ *
+ * @param {string} time e.g. "12:01 PM" or "14:01"
+ * @param {string} date e.g. "7/12/2026", "13.12.2026" or "2026-12-13"
+ * @returns {number|null} null when unreadable; the row is then ordered by position
  */
-function toTimestamp(time, date) {
-  const parsed = Date.parse(`${date} ${time}`);
-  return Number.isNaN(parsed) ? Date.now() : parsed;
+export function toTimestamp(time, date, dayFirst = localeIsDayFirst()) {
+  const d = (date.match(/\d+/g) || []).map(Number);
+  const t = (time.match(/\d+/g) || []).map(Number);
+  if (d.length !== 3 || t.length < 2) return null;
+
+  let [a, b, year] = d;
+  if (a > 31) [year, a, b] = d; // year first: always year, month, day
+  const isDayFirst = d[0] <= 31 && (a > 12 || (b <= 12 && dayFirst));
+  const [month, day] = isDayFirst ? [b, a] : [a, b];
+
+  let hour = t[0];
+  if (/p\.?\s?m/i.test(time) && hour < 12) hour += 12;
+  if (/a\.?\s?m/i.test(time) && hour === 12) hour = 0;
+
+  return new Date(year < 100 ? 2000 + year : year, month - 1, day, hour, t[1]).getTime();
+}
+
+/** @returns {boolean} whether the browser's locale writes the day before the month */
+function localeIsDayFirst() {
+  const order = new Intl.DateTimeFormat(navigator.language).formatToParts().map(p => p.type);
+  return order.indexOf('day') < order.indexOf('month');
 }
 
 /**

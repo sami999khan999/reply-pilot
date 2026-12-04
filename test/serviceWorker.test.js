@@ -79,6 +79,13 @@ test('draft anyway asks the model for replies and keeps them', async () => {
   assert.equal(completions()[0].body.response_format.json_schema.schema.properties.replies.minItems, 1);
 });
 
+test('my name is taken from my own messages when the app does not show it', async () => {
+  const { send, completions } = await loadWorker();
+  const mine = { id: '0', sender: 'Sami', isMe: true, text: 'hi', ts: 1, isGroup: false, mentionsMe: false };
+  await send('GENERATE', { requestId: 'r1', ...conversation, myName: 'Me', messages: [mine, ...conversation.messages], replyCount: 1 });
+  assert.match(completions()[0].body.messages[1].content, /MY NAME: Sami/);
+});
+
 test('a direct chat is not steered toward one older message', async () => {
   const { send, completions } = await loadWorker();
   await send('GENERATE', { requestId: 'r1', ...conversation, replyCount: 1 });

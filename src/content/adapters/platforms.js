@@ -45,6 +45,7 @@
  * @property {{ selector: string[], attr: string }} [timestamp]
  * @property {boolean} [stableTimestamps] true when a real per-message date is available
  * @property {boolean} [ownParser] a subclass supplies sender/time/direction itself
+ * @property {boolean} [singleUrl] the address stays the same when another chat is opened
  * @property {string[]} [groupHint] presence implies a group conversation
  * @property {number} [groupAvatarThreshold] more header avatars than this = group
  */
@@ -108,7 +109,10 @@ export const PLATFORMS = [
     row: ['[data-pre-plain-text]'],
     text: ['span.selectable-text'],
     quote: ['[data-testid="quoted-message"]', '.quoted-mention'],
-    title: ['span[title]'],
+    // The name comes first in the header. The presence line after it ("online")
+    // also has a title, and must not be mistaken for the name.
+    title: ['span[dir="auto"]', 'span[title]'],
+    singleUrl: true, // the address never changes between chats
     // WhatsApp churns class names; its bubbles are genuinely left/right
     // aligned, so align is a real second chance rather than a guess. Without it,
     // a renamed marker makes every message — your own included — read as theirs.

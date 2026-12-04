@@ -39,7 +39,7 @@ const TRIGRAM_CACHE_MAX = 256;
  * @returns {string}
  */
 export function makeMessageId(sender, ts, text) {
-  const raw = `${sender}|${ts}|${text.slice(0, 40)}`;
+  const raw = `${sender}|${ts}|${text}`;
   let hash = 0;
   for (let i = 0; i < raw.length; i++) {
     hash = ((hash << 5) - hash) + raw.charCodeAt(i);

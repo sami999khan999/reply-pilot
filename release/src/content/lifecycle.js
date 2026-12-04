@@ -19,24 +19,34 @@ const TICK_MS = 1500;
 /**
  * @param {{
  *   isChatOpen: () => boolean,
+ *   chatKey: () => string|null,
  *   onChatStateChange: (open: boolean) => void,
  *   onNavigate: () => void,
  *   onVisibilityChange?: (visible: boolean) => void,
  * }} handlers
  */
-export function createLifecycle({ isChatOpen, onChatStateChange, onNavigate, onVisibilityChange }) {
+export function createLifecycle({ isChatOpen, chatKey, onChatStateChange, onNavigate, onVisibilityChange }) {
   /** @type {number|null} */
   let timer = null;
-  let lastUrl = location.href;
+  /** @type {string|null} */
+  let lastKey = null;
   /** @type {boolean|null} */
   let lastOpen = null;
 
   function tick() {
-    // SPA navigation: a string compare, versus a body-wide MutationObserver.
-    if (location.href !== lastUrl) {
-      lastUrl = location.href;
-      lastOpen = null; // re-report chat state for the new route
-      onNavigate();
+    // A different conversation: a string compare, versus a body-wide
+    // MutationObserver. Null means unknown right now, not changed.
+    let key = null;
+    try {
+      key = chatKey();
+    } catch { /* host DOM mid-render: retry next tick */ }
+    if (key !== null && key !== lastKey) {
+      const navigated = lastKey !== null;
+      lastKey = key;
+      if (navigated) {
+        lastOpen = null; // re-report chat state for the new conversation
+        onNavigate();
+      }
     }
 
     let open = false;

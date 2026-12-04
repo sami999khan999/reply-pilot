@@ -157,3 +157,84 @@ test('a redesign falls through to structural detection rather than breaking', { 
   assert.ok(result.chatOpen);
   assert.equal(result.messages.length, 2);
 });
+
+// ── WhatsApp, where the address never changes between chats ──────────────────
+
+const waRow = (out, pre, text) => `<div role="row"><div class="message-${out ? 'out' : 'in'}">
+  <div data-pre-plain-text="[${pre}: "><span class="selectable-text">${text}</span></div></div></div>`;
+const waChat = (name, rows, presence = 'online') => `<div id="main">
+  <header><span dir="auto">${name}</span><span title="${presence}">${presence}</span></header>
+  <div role="application">${rows.join('')}</div>
+  <footer><div contenteditable="true" data-tab="10"></div></footer></div>`;
+
+/** Opens a blank WhatsApp page and runs `fn` there with `arg`. */
+async function inWhatsApp(fn, arg) {
+  const url = 'https://web.whatsapp.com/blank';
+  await page.route(url, route => route.fulfill({ contentType: 'text/html', body: '<!doctype html><body></body>' }));
+  await page.goto(url);
+  return page.evaluate(fn, arg);
+}
+
+test('near-identical messages in the same minute are all kept', { skip: SKIP_BROWSER }, async () => {
+  const link = 'https://a-rather-long-host-name-for-a-site.example.com/';
+  const html = waChat('Rafi', [
+    waRow(false, '2:16 PM, 12/4/2026] Rafi', 'Ok'),
+    waRow(true, '2:16 PM, 12/4/2026] Sami', link + 'one'),
+    waRow(true, '2:16 PM, 12/4/2026] Sami', link + 'two'),
+    waRow(false, '2:16 PM, 12/4/2026] Rafi', 'Ok'),
+  ]);
+  const texts = await inWhatsApp(async (h) => {
+    document.body.innerHTML = h;
+    const { detect } = await import('/src/content/detector.js');
+    return detect(location).adapter.scrapeSync(50).map(m => m.text);
+  }, html);
+  assert.deepEqual(texts, ['Ok', link + 'one', link + 'two', 'Ok']);
+});
+
+test('an edited message is read again', { skip: SKIP_BROWSER }, async () => {
+  const html = waChat('Rafi', [waRow(false, '2:16 PM, 12/4/2026] Rafi', 'at four')]);
+  const text = await inWhatsApp(async (h) => {
+    document.body.innerHTML = h;
+    const { detect } = await import('/src/content/detector.js');
+    const { adapter } = detect(location);
+    adapter.scrapeSync(50);
+    document.querySelector('.selectable-text').textContent = 'at five';
+    return adapter.scrapeSync(50)[0].text;
+  }, html);
+  assert.equal(text, 'at five');
+});
+
+test('switching chats is noticed without a URL change, and presence is not a switch', { skip: SKIP_BROWSER }, async () => {
+  const row = [waRow(false, '2:16 PM, 12/4/2026] Rafi', 'hi')];
+  const counts = await inWhatsApp(async (pages) => {
+    const { detect } = await import('/src/content/detector.js');
+    const { createLifecycle } = await import('/src/content/lifecycle.js');
+    const { adapter } = detect(location);
+    let navigations = 0;
+    document.body.innerHTML = pages[0];
+    const life = createLifecycle({
+      isChatOpen: () => adapter.isChatOpen(), chatKey: () => adapter.chatKey(),
+      onChatStateChange() {}, onNavigate() { navigations++; adapter.invalidate(); },
+    });
+    const out = [navigations];
+    for (const html of pages.slice(1)) {
+      document.body.innerHTML = html;
+      life.tick();
+      out.push(navigations);
+    }
+    life.destroy();
+    return out;
+  }, [waChat('Rafi', row), waChat('Rafi', row, 'typing…'), '', waChat('Nadia', row)]);
+  assert.deepEqual(counts, [0, 0, 0, 1]);
+});
+
+test('WhatsApp dates are read in the order the locale writes them', async () => {
+  const { toTimestamp } = await import('../src/content/adapters/whatsapp.js');
+  const at = (...args) => new Date(...args).getTime();
+  assert.equal(toTimestamp('2:15 PM', '12/3/2026', false), at(2026, 11, 3, 14, 15));
+  assert.equal(toTimestamp('14:15', '3/12/2026', true), at(2026, 11, 3, 14, 15));
+  assert.equal(toTimestamp('12:05 am', '13/12/2026', false), at(2026, 11, 13, 0, 5), 'only a day can be 13');
+  assert.equal(toTimestamp('14:15', '12/13/2026', true), at(2026, 11, 13, 14, 15));
+  assert.equal(toTimestamp('14:15', '2026-12-03', true), at(2026, 11, 3, 14, 15));
+  assert.equal(toTimestamp('soon', 'today', true), null);
+});

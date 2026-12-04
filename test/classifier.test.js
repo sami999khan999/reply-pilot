@@ -48,6 +48,11 @@ test('a question I have already answered no longer counts', () => {
   assert.equal(classify(messages.slice(0, 2), { myName: 'Sami' }).needsReply, false);
 });
 
+test('a question mark inside a link is not a question', () => {
+  const { reason } = classify([msg('Rafi', 'https://example.com/watch?v=1')], { myName: 'Sami' });
+  assert.doesNotMatch(reason, /question/);
+});
+
 test('my own last message being a question means we are waiting on them', () => {
   const result = classify([msg('Rafi', 'ok'), msg('Me', 'what time?')], { myName: 'Sami' });
   assert.equal(result.needsReply, false);

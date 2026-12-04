@@ -1,293 +1,320 @@
 /*
  * popup.css — Browser-action popup for Reply Pilot.
- * Shares the content panel's "flight deck" identity: deep navy blueprint,
- * aviation amber accents, monospace instrument readouts. Self-contained.
+ *
+ * Identity: a boarding pass. The amber ticket across the top carries the mark
+ * and the status (its tear-off stub); everything below is a plain card with a
+ * title, a one-line subtitle and a value chip, on deep ink navy. Amber appears
+ * only where it means something: the pass, the current value, the selection.
+ *
+ * The --rp-* tokens match the in-page panel's, so the shared model picker and
+ * glass scrollbars look the same in both.
  */
 
-*, *::before, *::after {
-  box-sizing: border-box;
-  margin: 0;
-  padding: 0;
-}
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
 :root {
-  --rp-bg: #0a0f1e;
-  --rp-bg-2: #0d1528;
-  --rp-grid: rgba(140, 180, 255, 0.05);
-  --rp-surface: #111a30;
-  --rp-surface-2: #17233e;
-  --rp-border: rgba(130, 165, 225, 0.16);
-  --rp-border-strong: rgba(130, 165, 225, 0.3);
-
-  --rp-amber: #ffb454;
-  --rp-amber-2: #ff8a3d;
-  --rp-amber-glow: rgba(255, 170, 70, 0.35);
-
-  --rp-text: #e9eefb;
-  --rp-muted: #93a4c4;
-  --rp-dim: #5c6d92;
+  color-scheme: dark;
+  --rp-bg: #0c111d;
+  --rp-surface: #131a2b;
+  --rp-border: rgba(160, 180, 225, 0.12);
+  --rp-border-strong: rgba(160, 180, 225, 0.26);
+  --rp-text: #eef1f8;
+  --rp-muted: #8f9bb8;
+  --rp-dim: #5f6a86;
+  --rp-accent: #ffb454;
+  --rp-accent-2: #ff8a3d;
+  --rp-on-accent: #1d1306;
   --rp-success: #4ade80;
-
-  --rp-mono: ui-monospace, 'Cascadia Code', 'SF Mono', Consolas, 'Liberation Mono', monospace;
-  --rp-transition: 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+  --rp-error: #f87171;
+  --rp-radius-sm: 9px;
+  --mono: ui-monospace, 'JetBrains Mono', 'Cascadia Code', 'SF Mono', Consolas, monospace;
 }
 
-html, body {
-  width: 340px;
-}
+html, body { width: 340px; }
 
 body {
-  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  font: 13px/1.4 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   color: var(--rp-text);
   background:
-    linear-gradient(var(--rp-grid) 1px, transparent 1px),
-    linear-gradient(90deg, var(--rp-grid) 1px, transparent 1px),
-    linear-gradient(180deg, var(--rp-bg-2) 0%, var(--rp-bg) 60%);
-  background-size: 26px 26px, 26px 26px, 100% 100%;
+    radial-gradient(120% 60% at 50% -10%, rgba(255, 170, 70, 0.13), transparent 60%),
+    var(--rp-bg);
   -webkit-font-smoothing: antialiased;
 }
 
-.rp-pop {
-  padding: 16px 16px 14px;
+.pop { padding: 14px; display: flex; flex-direction: column; gap: 10px; }
+
+[hidden] { display: none !important; }
+
+/* ── Boarding pass ─────────────────────────────────────────────────────────── */
+
+.pass {
+  --notch: 9px;
   position: relative;
+  display: flex;
+  border-radius: 14px;
+  background: linear-gradient(120deg, #ffc46b 0%, #ffa14a 60%, #ff8a3d 100%);
+  color: var(--rp-on-accent);
+  box-shadow: 0 8px 24px rgba(255, 138, 61, 0.18);
+  /* The perforation notches: two bites out of the ticket, top and bottom,
+     where the stub tears off. */
+  -webkit-mask:
+    radial-gradient(circle var(--notch) at calc(100% - 84px) 0, #0000 98%, #000) top / 100% 51% no-repeat,
+    radial-gradient(circle var(--notch) at calc(100% - 84px) 100%, #0000 98%, #000) bottom / 100% 51% no-repeat;
+          mask:
+    radial-gradient(circle var(--notch) at calc(100% - 84px) 0, #0000 98%, #000) top / 100% 51% no-repeat,
+    radial-gradient(circle var(--notch) at calc(100% - 84px) 100%, #0000 98%, #000) bottom / 100% 51% no-repeat;
 }
 
-/* amber runway strip down the left edge */
-.rp-pop::before {
-  content: '';
-  position: absolute;
-  top: 0;
-  left: 0;
-  bottom: 0;
-  width: 3px;
-  background: repeating-linear-gradient(180deg, var(--rp-amber) 0 14px, transparent 14px 26px);
-  opacity: 0.55;
-  pointer-events: none;
-}
-
-/* ── Header ── */
-.rp-pop-header {
+.pass-main {
+  flex: 1;
+  min-width: 0;
   display: flex;
   align-items: center;
   gap: 11px;
-  padding-bottom: 14px;
-  margin-bottom: 14px;
-  border-bottom: 1px dashed var(--rp-border-strong);
+  padding: 14px 12px 14px 14px;
 }
 
-.rp-pop-logo {
-  width: 34px;
-  height: 34px;
+.pass-logo {
+  width: 38px;
+  height: 38px;
   flex-shrink: 0;
-  border-radius: 9px;
-  background: linear-gradient(140deg, var(--rp-amber), var(--rp-amber-2));
+  border-radius: 10px;
+  /* The icon is itself an amber tile: set it on ink so it reads on the pass. */
+  box-shadow: 0 0 0 2px rgba(29, 19, 6, 0.85);
+}
+
+.pass-titles h1 { font-size: 16px; font-weight: 800; letter-spacing: -0.2px; line-height: 1.15; }
+.pass-titles { min-width: 0; }
+.pass-titles p { white-space: nowrap; font-size: 11.5px; font-weight: 500; opacity: 0.72; margin-top: 2px; }
+
+.pass-stub {
+  width: 84px;
+  flex-shrink: 0;
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
-  box-shadow: 0 4px 14px var(--rp-amber-glow), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  gap: 4px;
+  /* the tear line */
+  border-left: 2px dashed rgba(29, 19, 6, 0.3);
 }
 
-.rp-pop-logo svg {
-  width: 18px;
-  height: 18px;
-  fill: none;
-  stroke: #1c1204;
-  stroke-width: 2;
-  stroke-linejoin: round;
-  stroke-linecap: round;
-}
-
-.rp-pop-titles h1 {
-  font-size: 15px;
-  font-weight: 700;
-  letter-spacing: 0.4px;
-  line-height: 1.1;
-}
-
-.rp-pop-sub {
-  font-family: var(--rp-mono);
+.pass-stub-label {
+  font-family: var(--mono);
   font-size: 9px;
-  font-weight: 600;
-  letter-spacing: 1.6px;
-  color: var(--rp-dim);
-}
-
-/* ── Settings card ── */
-.rp-card {
-  background: rgba(17, 26, 48, 0.75);
-  border: 1px solid var(--rp-border);
-  border-radius: 12px;
-  padding: 15px 15px 14px;
-}
-
-.rp-card-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 10px;
-  margin-bottom: 14px;
-}
-
-.rp-label {
-  font-family: var(--rp-mono);
-  font-size: 10px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 1.4px;
-  color: var(--rp-amber);
-}
-
-.rp-readout {
-  font-family: var(--rp-mono);
-  font-size: 26px;
   font-weight: 700;
-  line-height: 1;
-  color: var(--rp-text);
-  min-width: 44px;
-  text-align: right;
-  text-shadow: 0 0 14px var(--rp-amber-glow);
-  transition: transform var(--rp-transition);
+  letter-spacing: 1.4px;
+  text-transform: uppercase;
+  opacity: 0.6;
 }
 
-.rp-readout.bump { transform: scale(1.14); }
-
-/* ── Range slider ── */
-.rp-range {
-  -webkit-appearance: none;
-  appearance: none;
-  width: 100%;
-  height: 6px;
-  border-radius: 999px;
-  background: var(--rp-surface-2);
-  outline: none;
-  cursor: pointer;
-}
-
-/* filled portion via a live-updated gradient (set from JS) */
-.rp-range {
-  background-image: linear-gradient(90deg, var(--rp-amber), var(--rp-amber-2));
-  background-repeat: no-repeat;
-  background-size: 40% 100%;
-}
-
-.rp-range::-webkit-slider-thumb {
-  -webkit-appearance: none;
-  appearance: none;
-  width: 18px;
-  height: 18px;
-  border-radius: 50%;
-  background: #fff5e6;
-  border: 3px solid var(--rp-amber-2);
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5), 0 0 0 4px rgba(255, 170, 70, 0.14);
-  cursor: pointer;
-  transition: transform var(--rp-transition), box-shadow var(--rp-transition);
-}
-
-.rp-range::-webkit-slider-thumb:hover { transform: scale(1.12); }
-.rp-range:active::-webkit-slider-thumb {
-  transform: scale(1.12);
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5), 0 0 0 6px rgba(255, 170, 70, 0.22);
-}
-
-.rp-range:focus-visible::-webkit-slider-thumb {
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5), 0 0 0 6px rgba(255, 170, 70, 0.3);
-}
-
-.rp-scale {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-top: 8px;
-  font-family: var(--rp-mono);
-  font-size: 9.5px;
-  letter-spacing: 0.6px;
-  color: var(--rp-dim);
-}
-
-.rp-scale span:nth-child(2) { text-transform: uppercase; }
-
-/* ── Preset chips ── */
-.rp-presets {
-  display: flex;
-  gap: 7px;
-  margin-top: 14px;
-}
-
-.rp-chip {
-  flex: 1;
-  padding: 7px 0;
-  border-radius: 8px;
-  border: 1px solid var(--rp-border);
-  background: rgba(255, 255, 255, 0.03);
-  color: var(--rp-muted);
-  font-family: var(--rp-mono);
-  font-size: 12px;
-  font-weight: 600;
-  cursor: pointer;
-  transition: all var(--rp-transition);
-}
-
-.rp-chip:hover {
-  background: rgba(255, 255, 255, 0.07);
-  color: var(--rp-text);
-  border-color: var(--rp-border-strong);
-}
-
-.rp-chip.active {
-  background: linear-gradient(140deg, rgba(255, 180, 84, 0.2), rgba(255, 138, 61, 0.1));
-  border-color: var(--rp-amber);
-  color: var(--rp-amber);
-}
-
-/* ── Help text ── */
-.rp-help {
-  margin-top: 13px;
-  font-size: 11.5px;
-  line-height: 1.55;
-  color: var(--rp-muted);
-}
-
-.rp-help strong { color: var(--rp-text); font-weight: 600; }
-
-/* ── Footer ── */
-.rp-pop-footer {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  margin-top: 14px;
-  padding-top: 12px;
-  border-top: 1px dashed var(--rp-border-strong);
-}
-
-.rp-save {
+.status {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
+  font-family: var(--mono);
   font-size: 11px;
-  font-weight: 600;
-  color: var(--rp-success);
-  opacity: 0;
-  transform: translateY(2px);
-  transition: opacity var(--rp-transition), transform var(--rp-transition);
+  font-weight: 800;
+  letter-spacing: 0.6px;
+  text-transform: uppercase;
 }
 
-.rp-save[data-state="saved"] { opacity: 1; transform: translateY(0); }
+.status::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: rgba(29, 19, 6, 0.4);
+}
 
-.rp-save-check {
+.status[data-state="ready"]::before { background: #166534; box-shadow: 0 0 0 2px rgba(22, 101, 52, 0.2); }
+.status[data-state="missing"]::before { background: #b91c1c; box-shadow: 0 0 0 2px rgba(185, 28, 28, 0.2); }
+
+/* ── Cards ─────────────────────────────────────────────────────────────────── */
+
+.card {
+  padding: 13px 14px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--rp-border);
+  background: color-mix(in srgb, var(--rp-surface) 85%, transparent);
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 11px;
+}
+
+.row-text { min-width: 0; }
+.row-text h2 { font-size: 13.5px; font-weight: 700; color: var(--rp-text); }
+.row-text h2 label { cursor: inherit; }
+.row-text p { font-size: 11.5px; color: var(--rp-muted); margin-top: 1px; }
+.row-text p[data-tone="error"] { color: var(--rp-error); }
+.row-text p[data-tone="ok"] { color: var(--rp-success); }
+
+/* Value chips: monospace, like an instrument readout. */
+.chip {
+  flex-shrink: 0;
+  padding: 4px 9px;
+  border-radius: 7px;
+  font-family: var(--mono);
+  font-size: 11.5px;
+  font-weight: 700;
+  text-decoration: none;
+  border: 1px solid var(--rp-border-strong);
+  color: var(--rp-muted);
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.chip-value {
+  min-width: 42px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--rp-accent);
+  border-color: color-mix(in srgb, var(--rp-accent) 40%, transparent);
+  background: color-mix(in srgb, var(--rp-accent) 10%, transparent);
+}
+
+.chip-link { transition: color .15s ease, border-color .15s ease; }
+.chip-link:hover { color: var(--rp-accent); border-color: color-mix(in srgb, var(--rp-accent) 50%, transparent); }
+
+/* ── Inputs & buttons ──────────────────────────────────────────────────────── */
+
+.input {
+  flex: 1;
+  min-width: 0;
+  padding: 9px 11px;
+  border-radius: var(--rp-radius-sm);
+  border: 1px solid var(--rp-border);
+  background: var(--rp-bg);
+  color: var(--rp-text);
+  font-family: var(--mono);
+  font-size: 12px;
+  transition: border-color .15s ease, box-shadow .15s ease;
+}
+
+.input::placeholder { color: var(--rp-dim); }
+
+.input:focus {
+  outline: none;
+  border-color: var(--rp-accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--rp-accent) 18%, transparent);
+}
+
+.btn {
+  flex-shrink: 0;
+  padding: 8px 13px;
+  border: 0;
+  border-radius: var(--rp-radius-sm);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color .15s ease, color .15s ease, opacity .15s ease;
+}
+
+.btn:disabled { opacity: .55; cursor: progress; }
+.btn:focus-visible { outline: 2px solid var(--rp-accent); outline-offset: 2px; }
+
+.btn-primary { background: var(--rp-accent); color: var(--rp-on-accent); }
+.btn-primary:hover { background: var(--rp-accent-2); }
+
+.btn-quiet { padding: 6px 9px; background: transparent; color: var(--rp-muted); font-weight: 600; }
+.btn-quiet:hover { background: color-mix(in srgb, var(--rp-text) 8%, transparent); color: var(--rp-text); }
+.btn-danger:hover { color: var(--rp-error); }
+
+/* ── Key ───────────────────────────────────────────────────────────────────── */
+
+.key-form { display: flex; gap: 8px; }
+
+.key-set {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px 4px 4px 11px;
+  border-radius: var(--rp-radius-sm);
+  background: var(--rp-bg);
+  border: 1px solid var(--rp-border);
+}
+
+.key-mask {
+  flex: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--rp-muted);
+  white-space: nowrap;
+}
+
+.key-mask svg {
   width: 13px;
   height: 13px;
   fill: none;
-  stroke: currentColor;
-  stroke-width: 2.4;
+  stroke: var(--rp-success);
+  stroke-width: 2.2;
   stroke-linecap: round;
-  stroke-linejoin: round;
 }
 
-.rp-privacy {
-  font-family: var(--rp-mono);
-  font-size: 8.5px;
-  letter-spacing: 0.5px;
-  color: var(--rp-dim);
-  text-align: right;
+/* ── Range ─────────────────────────────────────────────────────────────────── */
+
+.range {
+  -webkit-appearance: none;
+  appearance: none;
+  display: block;
+  width: 100%;
+  height: 5px;
+  border-radius: 999px;
+  outline: none;
+  cursor: pointer;
+  background: var(--rp-bg) linear-gradient(90deg, var(--rp-accent), var(--rp-accent-2)) no-repeat;
+  background-size: 25% 100%;
 }
+
+.range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 17px;
+  height: 17px;
+  border-radius: 50%;
+  background: #fff7ec;
+  border: 3px solid var(--rp-accent-2);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
+  cursor: pointer;
+  transition: transform .15s ease;
+}
+
+.range::-webkit-slider-thumb:hover { transform: scale(1.1); }
+.range:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 4px color-mix(in srgb, var(--rp-accent) 28%, transparent); }
+
+/* ── Picker inside a card ──────────────────────────────────────────────────── */
+
+.card .mp-trigger { background: var(--rp-bg); }
+
+/* ── Footer ────────────────────────────────────────────────────────────────── */
+
+.foot {
+  position: relative;
+  padding: 4px 8px 2px;
+  text-align: center;
+  font-size: 11px;
+  color: var(--rp-dim);
+}
+
+/* "Saved" takes the footer's place for a moment, so nothing shifts. */
+.saved {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-weight: 700;
+  color: var(--rp-success);
+  background: var(--rp-bg);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity .2s ease;
+}
+
+.saved.show { opacity: 1; }

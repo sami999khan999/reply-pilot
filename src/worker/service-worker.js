@@ -1,19 +1,29 @@
 /**
- * service-worker.js — Message router between content script and AI layer.
+ * service-worker.js — Message router between content script, popup and AI layer.
  *
- * Messages from the content script:
+ * Messages from the content script (and popup):
  *   { type: 'CHECK_AVAILABILITY' }
- *   { type: 'GENERATE',      payload: { requestId, messages, conversationType, myName, replyCount, referenceNote } }
+ *   { type: 'LIST_MODELS',   payload: { force? } }
+ *   { type: 'GENERATE',      payload: { requestId, messages, conversationType, myName, replyCount, referenceNote, model } }
  *   { type: 'GENERATE_MORE', payload: { requestId, contextId, replyCount, referenceNote, previousReplies, context? } }
  *   { type: 'ABORT',         payload: { requestId } }
  *   { type: 'RESET_SESSION' }
+ *
+ * Key management, accepted from the extension's popup only:
+ *   { type: 'KEY_STATUS' }                     → { configured, hint }
+ *   { type: 'SET_API_KEY', payload: { apiKey } } → verified with OpenRouter, then stored
+ *   { type: 'CLEAR_API_KEY' }
+ *
+ * No response ever carries the key itself.
  */
 
-import { checkLanguageModelAvailability, checkSummarizerAvailability } from './ai/availability.js';
 import { promptForReplies, promptForMoreReplies, resetSession, hasSession } from './ai/promptSession.js';
 import { summarizeHistory } from './ai/summarizer.js';
 import { splitBudget, formatRawMessages, capSummary } from './ai/budget.js';
 import { buildPayload, buildMorePrompt, buildMoreSchema } from './ai/prompts.js';
+import { getKeyStatus, saveApiKey, clearApiKey, normalizeApiKey, redactSecrets } from './ai/keyStore.js';
+import { verifyApiKey, listModels } from './ai/openrouter.js';
+import { getSettings, sanitizeModel } from '../shared/settings.js';
 import { classify } from './logic/classifier.js';
 import { findRoot } from './logic/rootFinder.js';
 
@@ -51,38 +61,88 @@ const _inFlight = new Map();
  * script re-sending the whole conversation. Only the most recent is kept: the
  * worker can be torn down at any moment anyway, and the content script keeps its
  * own copy as the fallback.
- * @type {{ id: string, messages: object[], conversationType: string, myName: string }|null}
+ * @type {{ id: string, messages: object[], conversationType: string, myName: string, model: string }|null}
  */
 let _context = null;
 
 // ── Message handler ───────────────────────────────────────────────────────────
 
-chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
-  handleMessage(message).then(sendResponse).catch(err => {
+chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  handleMessage(message, sender).then(sendResponse).catch(err => {
     if (isAbort(err)) {
       sendResponse({ ok: false, aborted: true });
       return;
     }
-    console.error('[ReplyPilot SW] Error:', err);
-    sendResponse({ ok: false, error: err?.message || String(err) });
+    const error = redactSecrets(err?.message || String(err));
+    console.error('[ReplyPilot SW] Error:', error);
+    sendResponse({ ok: false, error, code: err?.code });
   });
   return true; // keep channel open for async response
 });
 
+/** Message types only the extension's own popup may send. */
+const POPUP_ONLY = new Set(['KEY_STATUS', 'SET_API_KEY', 'CLEAR_API_KEY']);
+
+/**
+ * True for the extension's popup page. The browser sets `sender.url` to the
+ * document that sent the message: for a content script that is the chat page,
+ * which it cannot forge, so a compromised chat page cannot replace, remove or
+ * probe the key. (`sender.tab` is no signal either way — the popup has one
+ * when it is opened in a tab.)
+ *
+ * @param {chrome.runtime.MessageSender} sender
+ */
+function isPopup(sender) {
+  const origin = chrome.runtime.getURL('').replace(/\/$/, '');
+  return !!sender
+    && sender.id === chrome.runtime.id
+    && typeof sender.url === 'string'
+    && sender.url.startsWith(chrome.runtime.getURL('src/popup/'))
+    && (sender.origin === undefined || sender.origin === origin);
+}
+
 /**
  * @param {{ type: string, payload?: any }} message
+ * @param {chrome.runtime.MessageSender} sender
  * @returns {Promise<object>}
  */
-async function handleMessage(message) {
+async function handleMessage(message, sender) {
+  if (POPUP_ONLY.has(message?.type) && !isPopup(sender)) {
+    return { ok: false, error: 'Not allowed.' };
+  }
+
   switch (message.type) {
 
     case 'CHECK_AVAILABILITY': {
-      const [languageModel, summarizer] = await Promise.all([
-        checkLanguageModelAvailability(),
-        checkSummarizerAvailability(),
-      ]);
-      return { ok: true, languageModel, summarizer };
+      const { configured } = await getKeyStatus();
+      return { ok: true, configured };
     }
+
+    case 'KEY_STATUS':
+      return { ok: true, ...(await getKeyStatus()) };
+
+    case 'SET_API_KEY': {
+      const apiKey = normalizeApiKey(message.payload?.apiKey);
+      if (!apiKey) return { ok: false, error: 'That does not look like an OpenRouter key (it starts with sk-or-).' };
+      try {
+        await verifyApiKey(apiKey);
+      } catch (err) {
+        // The generic message says to fix the key in the popup — this is the popup.
+        if (err?.code === 'BAD_KEY') return { ok: false, error: 'OpenRouter did not accept that key. Check it and try again.', code: 'BAD_KEY' };
+        throw err;
+      }
+      await saveApiKey(apiKey);
+      return { ok: true, ...(await getKeyStatus()) };
+    }
+
+    case 'CLEAR_API_KEY':
+      await clearApiKey();
+      resetSession();
+      _context = null;
+      return { ok: true, configured: false, hint: '' };
+
+    case 'LIST_MODELS':
+      return { ok: true, models: await listModels({ force: !!message.payload?.force }) };
 
     case 'GENERATE':
       return withRequest(message.payload, async (payload, signal) => {
@@ -92,8 +152,10 @@ async function handleMessage(message) {
           messages: payload.messages,
           conversationType: payload.conversationType,
           myName: payload.myName,
+          model: result.model,
         };
-        return { ok: true, contextId: payload.requestId, ...result };
+        const { model: _model, ...rest } = result;
+        return { ok: true, contextId: payload.requestId, ...rest };
       });
 
     case 'GENERATE_MORE':
@@ -164,6 +226,7 @@ function isAbort(err) {
  *   replyCount?: number,
  *   referenceNote?: string,
  *   excludeReplies?: string[],
+ *   model?: string,
  * }} payload
  * @param {AbortSignal} [signal]
  */
@@ -174,7 +237,12 @@ async function handleGenerate({
   replyCount = 3,
   referenceNote = '',
   excludeReplies = [],
+  model,
 }, signal) {
+  // The content script passes the model picked on the panel; fall back to the
+  // stored preference (the popup's choice) otherwise.
+  const chosenModel = model ? sanitizeModel(model) : (await getSettings()).model;
+
   // Step 1: Heuristics — does this even need a reply, and what is it replying to?
   const classification = classify(messages, { myName });
   const { rootMessage, ackSamples } = findRoot(messages);
@@ -183,7 +251,7 @@ async function handleGenerate({
   const { rawMessages, olderMessages } = splitBudget(messages, rootMessage);
 
   // Step 3: Summarize older history
-  const olderSummary = capSummary(await summarizeHistory(olderMessages, { signal }));
+  const olderSummary = capSummary(await summarizeHistory(olderMessages));
 
   // Step 4: Format the raw window as text lines
   const recentRaw = formatRawMessages(rawMessages);
@@ -202,7 +270,7 @@ async function handleGenerate({
   });
 
   // Step 6: Prompt the model
-  const result = await promptForReplies(promptPayload, { replyCount, signal });
+  const result = await promptForReplies(promptPayload, { model: chosenModel, replyCount, signal });
 
   // The model's needsReply wins when it has an opinion; the heuristic is the
   // floor, and supplies the confidence the UI grades its wording by.
@@ -211,6 +279,7 @@ async function handleGenerate({
     needsReply: result.needsReply ?? classification.needsReply,
     reason: result.reason || classification.reason,
     confidence: classification.confidence,
+    model: chosenModel,
   };
 }
 
@@ -267,6 +336,7 @@ async function handleGenerateMore({
     messages: rebuildFrom.messages,
     conversationType: rebuildFrom.conversationType,
     myName: rebuildFrom.myName,
+    model: rebuildFrom.model,
     replyCount,
     referenceNote,
     excludeReplies: previousReplies,
@@ -280,6 +350,7 @@ async function handleGenerateMore({
     messages: rebuildFrom.messages,
     conversationType: rebuildFrom.conversationType,
     myName: rebuildFrom.myName,
+    model: result.model,
   };
 
   return { replies: result.replies || [], contextId: requestId };

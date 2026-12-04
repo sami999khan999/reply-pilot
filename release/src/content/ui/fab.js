@@ -13,9 +13,11 @@ export function createFAB(shadow, { onClick }) {
 
   fab.innerHTML = `
     <span class="rp-fab-pulse"></span>
-    <svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
-      <!-- Stylised paper plane / send icon -->
-      <path d="M22 2L11 13M22 2L15 22l-4-9-9-4 20-7z"/>
+    <!-- The Reply Pilot mark (icons/icon.svg): a speech bubble carrying a paper plane -->
+    <svg viewBox="24 28 80 80" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <path class="rp-fab-bubble" d="M42 28h44a18 18 0 0 1 18 18v28a18 18 0 0 1-18 18H58l-18 14a3 3 0 0 1-4.8-2.4V91.2A18 18 0 0 1 24 74V46a18 18 0 0 1 18-18z"/>
+      <path class="rp-fab-plane" d="M41 59 87 40 62 67z"/>
+      <path class="rp-fab-plane rp-fab-plane-2" d="M62 67 87 40 75 82z"/>
     </svg>
   `;
 

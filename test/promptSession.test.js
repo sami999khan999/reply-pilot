@@ -1,182 +1,105 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-
-/**
- * A stand-in for Chrome's LanguageModel that records every session created and
- * every turn sent to it, so the tests can assert on context boundaries — the
- * thing that was actually broken.
- */
-function installFakeModel({ failOn = null, quota = 1000, supportsClone = true } = {}) {
-  const sessions = [];
-
-  const makeSession = (origin) => {
-    const session = {
-      origin,
-      turns: [],
-      destroyed: false,
-      inputUsage: 0,
-      inputQuota: quota,
-      async prompt(text) {
-        if (this.destroyed) throw new Error('prompted a destroyed session');
-        this.turns.push(text);
-        this.inputUsage += text.length;
-        if (failOn && failOn(text, this)) throw new Error('model failure');
-        return JSON.stringify({ needsReply: true, reason: 'r', summary: 's', replies: ['a'] });
-      },
-      destroy() { this.destroyed = true; },
-    };
-    if (supportsClone) {
-      // makeSession registers the copy itself.
-      session.clone = async () => makeSession('clone');
-    }
-    sessions.push(session);
-    return session;
-  };
-
-  globalThis.LanguageModel = { create: async () => makeSession('create') };
-  return {
-    sessions,
-    /** Sessions that actually served a conversation. */
-    used: () => sessions.filter(s => s.turns.length > 0),
-  };
-}
+import { installFakeFetch, installKeyStore, installChrome, uninstallAll, TEST_KEY } from './helpers/fakeOpenRouter.js';
 
 /** Fresh module state per test — the module holds the session in a closure. */
 async function loadModule() {
   return import(`../src/worker/ai/promptSession.js?t=${Math.random()}`);
 }
 
-test.afterEach(() => { delete globalThis.LanguageModel; });
+test.beforeEach(async () => {
+  installChrome();
+  await installKeyStore();
+});
+test.afterEach(uninstallAll);
 
-test('each generate runs on its own session', async () => {
-  const fake = installFakeModel();
+const completions = (calls) => calls.filter(c => c.url.endsWith('/chat/completions'));
+
+test('each generate starts from a clean history', async () => {
+  const calls = installFakeFetch();
   const { promptForReplies } = await loadModule();
 
-  await promptForReplies('chat one', { replyCount: 1 });
-  await promptForReplies('chat two', { replyCount: 1 });
-  await promptForReplies('chat three', { replyCount: 1 });
+  await promptForReplies('SECRET FROM CHAT A', { model: 'x/y', replyCount: 1 });
+  await promptForReplies('chat B', { model: 'x/y', replyCount: 1 });
 
-  const used = fake.used();
-  assert.equal(used.length, 3, 'three conversations, three sessions');
-  for (const session of used) {
-    assert.equal(session.turns.length, 1, 'no session carried more than its own turn');
-  }
+  const second = completions(calls)[1].body;
+  assert.equal(second.messages.length, 2, 'system + this chat only');
+  assert.ok(!JSON.stringify(second.messages).includes('SECRET FROM CHAT A'));
 });
 
-test('one conversation never sees another one', async () => {
-  // The bug this file exists for: a shared session meant generate #2 was
-  // answered with chat #1 still in context.
-  const fake = installFakeModel();
+test('generate parses the structured answer', async () => {
+  installFakeFetch();
   const { promptForReplies } = await loadModule();
-
-  await promptForReplies('SECRET FROM CHAT A', { replyCount: 1 });
-  await promptForReplies('chat B', { replyCount: 1 });
-
-  const second = fake.used()[1];
-  assert.ok(!second.turns.some(t => t.includes('SECRET FROM CHAT A')));
+  const result = await promptForReplies('chat', { model: 'x/y', replyCount: 3 });
+  assert.deepEqual(result, { needsReply: true, reason: 'r', summary: 's', replies: ['reply'] });
 });
 
-test('the previous session is destroyed when the next generate starts', async () => {
-  const fake = installFakeModel();
+test('fenced or prose-wrapped JSON still parses', async () => {
+  installFakeFetch({ reply: () => 'Sure!\n```json\n{"needsReply":false,"reason":"x","summary":"y","replies":["a","b"]}\n```' });
   const { promptForReplies } = await loadModule();
-
-  await promptForReplies('first', { replyCount: 1 });
-  const first = fake.used()[0];
-  await promptForReplies('second', { replyCount: 1 });
-
-  assert.ok(first.destroyed, 'the finished session was released');
+  const result = await promptForReplies('chat', { model: 'x/y', replyCount: 1 });
+  assert.equal(result.needsReply, false);
+  assert.deepEqual(result.replies, ['a'], 'capped at replyCount');
 });
 
-test('generate more continues the same session', async () => {
-  // Follow-ups are the one place accumulated context is wanted.
-  const fake = installFakeModel();
+test('generate more continues the same conversation', async () => {
+  const calls = installFakeFetch();
   const { promptForReplies, promptForMoreReplies } = await loadModule();
 
-  await promptForReplies('the conversation', { replyCount: 1 });
-  await promptForMoreReplies('more please', {}, 1);
+  await promptForReplies('the chat', { model: 'x/y', replyCount: 1 });
+  const more = await promptForMoreReplies('Give 1 more. Output only a JSON array of 1 string.', {}, 1);
 
-  const used = fake.used();
-  assert.equal(used.length, 1, 'no new session for a follow-up');
-  assert.deepEqual(used[0].turns, ['the conversation', 'more please']);
+  assert.deepEqual(more, ['more']);
+  const body = completions(calls)[1].body;
+  assert.equal(body.messages.length, 4, 'system, chat, first answer, follow-up');
+  assert.equal(body.model, 'x/y');
 });
 
-test('generate more refuses rather than overflowing the quota', async () => {
-  const fake = installFakeModel({ quota: 40 });
-  const { promptForReplies, promptForMoreReplies, hasSession } = await loadModule();
-
-  await promptForReplies('x'.repeat(38), { replyCount: 1 });
-
-  await assert.rejects(
-    () => promptForMoreReplies('more', {}, 1),
-    /context is full/i,
-    'a turn that cannot fit is refused, so the caller rebuilds instead',
-  );
-  assert.equal(hasSession(), false, 'and the exhausted session is released');
+test('generate more without a session throws so the caller rebuilds', async () => {
+  installFakeFetch();
+  const { promptForMoreReplies } = await loadModule();
+  await assert.rejects(promptForMoreReplies('more', {}, 1), /No active session/);
 });
 
-test('reported usage tracks the live session', async () => {
-  installFakeModel({ quota: 100 });
-  const { promptForReplies, sessionUsage } = await loadModule();
-
-  assert.equal(sessionUsage(), null, 'nothing to report before a session exists');
-  await promptForReplies('12345', { replyCount: 1 });
-
-  const usage = sessionUsage();
-  assert.equal(usage.used, 5);
-  assert.equal(usage.quota, 100);
-  assert.equal(usage.ratio, 0.05);
-});
-
-test('a wedged session is destroyed rather than reused', async () => {
-  // A session that failed mid-turn may have consumed it or be broken outright;
-  // reusing it made every later request fail too.
-  const fake = installFakeModel({ failOn: (text) => text.includes('boom') });
-  const { promptForReplies, hasSession } = await loadModule();
-
-  await assert.rejects(() => promptForReplies('boom', { replyCount: 1 }));
-  assert.equal(hasSession(), false);
-  assert.ok(fake.sessions.every(s => s.turns.length === 0 || s.destroyed));
-
-  // And the next generate still works.
-  await promptForReplies('fine', { replyCount: 1 });
-  assert.equal(hasSession(), true);
-});
-
-test('works without clone support', async () => {
-  const fake = installFakeModel({ supportsClone: false });
+test('the key goes only in the Authorization header, with no cookies or referrer', async () => {
+  const calls = installFakeFetch();
   const { promptForReplies } = await loadModule();
+  await promptForReplies('chat', { model: 'x/y', replyCount: 1 });
 
-  await promptForReplies('one', { replyCount: 1 });
-  await promptForReplies('two', { replyCount: 1 });
-
-  const used = fake.used();
-  assert.equal(used.length, 2);
-  for (const session of used) assert.equal(session.turns.length, 1);
+  const { url, init } = completions(calls)[0];
+  assert.equal(url, 'https://openrouter.ai/api/v1/chat/completions');
+  assert.equal(init.headers.Authorization, `Bearer ${TEST_KEY}`);
+  assert.ok(!init.body.includes(TEST_KEY));
+  assert.equal(init.credentials, 'omit');
+  assert.equal(init.referrerPolicy, 'no-referrer');
 });
 
-test('a missing LanguageModel API is reported clearly', async () => {
-  delete globalThis.LanguageModel;
+test('a rejected key surfaces as a readable error that does not echo the key', async () => {
+  installFakeFetch({ status: () => 401 });
   const { promptForReplies } = await loadModule();
-  await assert.rejects(() => promptForReplies('x', {}), /not available/i);
+  await assert.rejects(promptForReplies('chat', { model: 'x/y' }), (err) => {
+    assert.equal(err.code, 'BAD_KEY');
+    assert.ok(!err.message.includes(TEST_KEY));
+    return true;
+  });
 });
 
-test('replies parse out of fenced or prose-wrapped JSON', async () => {
-  const sessions = [];
-  globalThis.LanguageModel = {
-    create: async () => {
-      const s = {
-        turns: [],
-        async prompt() { return '```json\n{"needsReply":false,"reason":"r","summary":"s","replies":["x"]}\n```'; },
-        destroy() {},
-        clone: async () => s,
-      };
-      sessions.push(s);
-      return s;
-    },
-  };
+test('without a key nothing is sent', async () => {
+  const calls = installFakeFetch();
+  await installKeyStore({ withKey: false });
   const { promptForReplies } = await loadModule();
+  await assert.rejects(promptForReplies('chat', { model: 'x/y' }), (err) => err.code === 'NO_KEY');
+  assert.equal(calls.length, 0);
+});
 
-  const result = await promptForReplies('x', { replyCount: 1 });
-  assert.equal(result.needsReply, false);
-  assert.deepEqual(result.replies, ['x']);
+test('a provider that refuses structured output is retried without it', async () => {
+  let n = 0;
+  const calls = installFakeFetch({ status: (url) => (url.endsWith('/chat/completions') && n++ === 0 ? 400 : 200) });
+  const { promptForReplies } = await loadModule();
+  const result = await promptForReplies('chat', { model: 'x/y', replyCount: 1 });
+
+  assert.deepEqual(result.replies, ['reply']);
+  const sent = completions(calls);
+  assert.ok(sent[0].body.response_format);
+  assert.equal(sent[1].body.response_format, undefined);
 });

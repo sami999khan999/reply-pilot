@@ -10,6 +10,7 @@
 
 import { insertIntoComposer } from './logic/composerInsert.js';
 import { getSettings, saveSettings } from '../shared/settings.js';
+import { requestModelList } from '../shared/models.js';
 
 /**
  * @param {{
@@ -22,7 +23,7 @@ export function createOrchestrator({ adapter, panel, messageCache }) {
 
   // Context from the most recent generate, so "Generate more" can re-send it if
   // the (MV3) service worker was terminated and lost its warm session.
-  let lastGenerate = null;   // { messages, conversationType, myName, replyCount, referenceNote }
+  let lastGenerate = null;   // { messages, conversationType, myName, replyCount, referenceNote, model }
   let shownReplies = [];     // every reply option shown so far (to avoid repeats)
   let contextId = null;      // handle the worker holds this conversation under
   let inFlight = null;       // requestId of the request currently running, if any
@@ -42,6 +43,7 @@ export function createOrchestrator({ adapter, panel, messageCache }) {
     panel.showConfig(settings, {
       onGenerate: (params) => onGenerate(params),
     });
+    requestModelList().then(models => { if (models.length) panel.setModels(models); });
   }
 
   /**
@@ -65,7 +67,7 @@ export function createOrchestrator({ adapter, panel, messageCache }) {
     });
   }
 
-  /** Checks AI availability before generating. */
+  /** Checks that an OpenRouter key is configured before generating. */
   async function checkAvailability() {
     const resp = await workerMessage('CHECK_AVAILABILITY');
     return resp;
@@ -73,7 +75,7 @@ export function createOrchestrator({ adapter, panel, messageCache }) {
 
   /**
    * Main entry point — called when the user presses Generate in the panel.
-   * @param {{ messageCount?: number, replyCount?: number, referenceNote?: string, ignoreClassification?: boolean }} [params]
+   * @param {{ messageCount?: number, replyCount?: number, referenceNote?: string, model?: string, ignoreClassification?: boolean }} [params]
    */
   async function onGenerate(params = {}) {
     onCancel(); // supersede anything still running
@@ -94,29 +96,23 @@ export function createOrchestrator({ adapter, panel, messageCache }) {
       const messageCount = params.messageCount ?? stored.messageCount;
       const replyCount = params.replyCount ?? stored.replyCount;
       const referenceNote = params.referenceNote ?? stored.referenceNote;
-      saveSettings({ messageCount, replyCount, referenceNote });
+      const model = params.model ?? stored.model;
+      saveSettings({ messageCount, replyCount, referenceNote, model });
 
-      // ── 1. Check AI availability ─────────────────────────────────────────
+      // ── 1. Check an API key is set ───────────────────────────────────────
       const avail = await checkAvailability();
       if (stale()) return;
 
-      if (avail.languageModel === 'no') {
+      if (!avail.configured) {
         panel.showError(
-          'On-device AI not available',
-          'Reply Pilot requires Chrome 138+ on desktop with Gemini Nano support. ' +
-          'Check chrome://on-device-internals to verify.'
+          'OpenRouter key needed',
+          'Click the Reply Pilot icon in the toolbar and add your OpenRouter API key, then try again.'
         );
         return;
       }
 
-      // The model downloads on first use, during the prompt below. Leave the
-      // setup screen up while that happens instead of replacing it with a
-      // loading spinner that says nothing about the wait.
-      const downloading = avail.languageModel === 'after-download';
-      if (downloading) panel.showAISetup(0);
-
       // ── 2. Read the conversation ─────────────────────────────────────────
-      if (!downloading) panel.showLoading('Scanning the conversation…', 'Gathering recent messages');
+      panel.showLoading('Scanning the conversation…', 'Gathering recent messages');
 
       if (!adapter.isChatOpen()) {
         panel.showError('No chat open', 'Open a chat first, then click Reply Pilot.');
@@ -147,14 +143,14 @@ export function createOrchestrator({ adapter, panel, messageCache }) {
       // Classification and root-finding happen there. They are pure functions
       // over `messages`, which is crossing to the worker regardless, and running
       // them here would block the chat page for no benefit.
-      if (!downloading) panel.showLoading('Drafting replies…', 'On-device — nothing leaves your machine');
+      panel.showLoading('Drafting replies…', `Sending to ${model} via OpenRouter`);
 
       const myName = adapter.getMyName();
       const conversationType = adapter.isGroupChat() ? 'group' : 'direct';
 
       // Remember the context so "Generate more" can rebuild if the worker's
       // warm session is lost (MV3 termination).
-      lastGenerate = { messages, conversationType, myName, replyCount, referenceNote };
+      lastGenerate = { messages, conversationType, myName, replyCount, referenceNote, model };
       shownReplies = [];
 
       const result = await workerMessage('GENERATE', {
@@ -164,6 +160,7 @@ export function createOrchestrator({ adapter, panel, messageCache }) {
         myName,
         replyCount,
         referenceNote,
+        model,
       });
       if (stale()) return;
 
@@ -187,11 +184,7 @@ export function createOrchestrator({ adapter, panel, messageCache }) {
 
       console.error('[ReplyPilot] orchestrator error:', err);
 
-      if (err.message?.includes('download')) {
-        panel.showAISetup(0);
-      } else {
-        panel.showError('Generation failed', err.message || 'Unexpected error. Please try again.');
-      }
+      panel.showError('Generation failed', err.message || 'Unexpected error. Please try again.');
     } finally {
       if (inFlight === requestId) inFlight = null;
     }
@@ -234,6 +227,7 @@ export function createOrchestrator({ adapter, panel, messageCache }) {
             messages: lastGenerate.messages,
             conversationType: lastGenerate.conversationType,
             myName: lastGenerate.myName,
+            model: lastGenerate.model,
           },
         });
       } else if (!result?.ok) {

@@ -1,17 +1,19 @@
 /**
  * budget.js — Token counting and context windowing.
  *
- * The LanguageModel has a soft ~4K input token window (may be up to 8K but we stay safe).
+ * Hosted models have large context windows, so the raw window covers every
+ * message the user can ask for (MESSAGE_COUNT_MAX). The budget still guards
+ * against a few very long messages blowing up cost.
  * Strategy:
  *   1. Keep the last K raw messages verbatim.
- *   2. Everything older goes to the Summarizer.
+ *   2. Anything older is condensed by summarizer.js.
  *   3. Always keep the rootMessage verbatim regardless of its position.
  */
 
 const CHARS_PER_TOKEN = 4; // conservative estimate
-const MAX_RAW_TOKENS = 1800; // budget for raw recent messages
+const MAX_RAW_TOKENS = 8000; // budget for raw recent messages
 const MAX_SUMMARY_TOKENS = 400; // budget for the summary of older messages
-const HARD_RAW_WINDOW = 12; // max number of raw messages regardless
+const HARD_RAW_WINDOW = 60; // max number of raw messages regardless (= MESSAGE_COUNT_MAX)
 
 /**
  * @typedef {{
@@ -92,10 +94,8 @@ export function formatRawMessages(msgs) {
 /**
  * Trims a summary to its share of the context window.
  *
- * The summarizer normally returns a couple of sentences, but nothing guaranteed
- * it: MAX_SUMMARY_TOKENS was declared and never used, so a long summary — or the
- * raw-transcript fallback used when the Summarizer API is unavailable — could
- * crowd out the recent messages it is meant to give context for.
+ * Keeps the condensed older history from crowding out the recent messages it
+ * is meant to give context for.
  *
  * @param {string} summary
  * @returns {string}

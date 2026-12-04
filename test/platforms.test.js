@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { chromium } from '/opt/node22/lib/node_modules/playwright/index.mjs';
+import { chromium, SKIP_BROWSER } from './helpers/playwright.js';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
@@ -17,6 +17,7 @@ let browser;
 let page;
 
 test.before(async () => {
+  if (SKIP_BROWSER) return;
   browser = await chromium.launch({ args: ['--no-sandbox'] });
   page = await browser.newPage();
 
@@ -66,7 +67,7 @@ async function scrape(key) {
 }
 
 for (const [key, fixture] of Object.entries(FIXTURES)) {
-  test(`${key}: reads the conversation`, async () => {
+  test(`${key}: reads the conversation`, { skip: SKIP_BROWSER }, async () => {
     const result = await scrape(key);
 
     assert.ok(result.detected, `${key} was not detected`);
@@ -104,7 +105,7 @@ for (const [key, fixture] of Object.entries(FIXTURES)) {
   });
 }
 
-test('every message carries the fields the pipeline needs', async () => {
+test('every message carries the fields the pipeline needs', { skip: SKIP_BROWSER }, async () => {
   const { messages } = await scrape('whatsapp');
   for (const m of messages) {
     assert.equal(typeof m.id, 'string');
@@ -118,14 +119,14 @@ test('every message carries the fields the pipeline needs', async () => {
   }
 });
 
-test('message ids are stable across repeated scrapes', async () => {
+test('message ids are stable across repeated scrapes', { skip: SKIP_BROWSER }, async () => {
   // The cache dedupes on id, so an unstable id would multiply history.
   const first = await scrape('whatsapp');
   const second = await scrape('whatsapp');
   assert.deepEqual(first.messages.map(m => m.id), second.messages.map(m => m.id));
 });
 
-test('an unsupported site is not detected at all', async () => {
+test('an unsupported site is not detected at all', { skip: SKIP_BROWSER }, async () => {
   await page.route('https://example.com/', route =>
     route.fulfill({ contentType: 'text/html', body: '<!doctype html><body><p>hello</p>' }));
   await page.goto('https://example.com/');
@@ -137,7 +138,7 @@ test('an unsupported site is not detected at all', async () => {
   assert.equal(detected, false);
 });
 
-test('a message is never paired with its own wrapper row', async () => {
+test('a message is never paired with its own wrapper row', { skip: SKIP_BROWSER }, async () => {
   // WhatsApp wraps every message in div[role="row"], which is also one of the
   // structural fallbacks. Pooling the two selectors matched both and walked
   // twice the nodes; on other platforms it can yield the same message twice.
@@ -148,7 +149,7 @@ test('a message is never paired with its own wrapper row', async () => {
   assert.equal(result.messages.length, 3);
 });
 
-test('a redesign falls through to structural detection rather than breaking', async () => {
+test('a redesign falls through to structural detection rather than breaking', { skip: SKIP_BROWSER }, async () => {
   // The `redesigned` fixture is Telegram's URL with none of Telegram's markup.
   // Every selector slot has to degrade to the ARIA-based fallback.
   const result = await scrape('redesigned');

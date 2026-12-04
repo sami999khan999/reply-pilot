@@ -1,4 +1,9 @@
 import { PANEL_CSS } from './panel.css.js';
+import { MODEL_PICKER_CSS } from '../../shared/models.js';
+import { scrollCSS } from '../../shared/scroll.js';
+
+/** The panel's own styles plus the shared components it uses. */
+const SHADOW_CSS = `${PANEL_CSS}\n${MODEL_PICKER_CSS}\n${scrollCSS({ shadow: true })}`;
 
 /**
  * Creates the Shadow DOM host and attaches the stylesheet.
@@ -35,7 +40,7 @@ export function mountShadowHost() {
 function adoptStyles(shadow) {
   try {
     const sheet = new CSSStyleSheet();
-    sheet.replaceSync(PANEL_CSS);
+    sheet.replaceSync(SHADOW_CSS);
     shadow.adoptedStyleSheets = [sheet];
     return;
   } catch {
@@ -43,6 +48,6 @@ function adoptStyles(shadow) {
   }
 
   const styleEl = document.createElement('style');
-  styleEl.textContent = PANEL_CSS;
+  styleEl.textContent = SHADOW_CSS;
   shadow.appendChild(styleEl);
 }

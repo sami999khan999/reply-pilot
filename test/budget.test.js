@@ -20,16 +20,16 @@ test('an empty conversation splits into nothing', () => {
 });
 
 test('recent messages are kept verbatim and older ones set aside', () => {
-  const messages = conversation(20);
+  const messages = conversation(70);
   const { rawMessages, olderMessages } = splitBudget(messages, null);
-  assert.equal(rawMessages.length, 12);
-  assert.equal(olderMessages.length, 8);
-  assert.equal(rawMessages.at(-1).id, '20');
+  assert.equal(rawMessages.length, 60);
+  assert.equal(olderMessages.length, 10);
+  assert.equal(rawMessages.at(-1).id, '70');
   assert.equal(olderMessages[0].id, '1');
 });
 
 test('an older root message is pulled into the raw window', () => {
-  const messages = conversation(20);
+  const messages = conversation(70);
   const { rawMessages, olderMessages } = splitBudget(messages, messages[0]);
   assert.equal(rawMessages[0].id, '1');
   assert.ok(!olderMessages.some(m => m.id === '1'));
@@ -39,7 +39,7 @@ test('a root message that crossed the worker boundary is not duplicated', () => 
   // The content script sends the root through chrome.runtime.sendMessage, which
   // structured-clones it. An identity check never matches the clone, so the root
   // used to be prepended a second time on every single generate.
-  const messages = conversation(20);
+  const messages = conversation(70);
   const cloned = structuredClone(messages.at(-1));
 
   const { rawMessages } = splitBudget(messages, cloned);
@@ -49,7 +49,7 @@ test('a root message that crossed the worker boundary is not duplicated', () => 
 });
 
 test('a cloned root from outside the raw window is added exactly once', () => {
-  const messages = conversation(20);
+  const messages = conversation(70);
   const cloned = structuredClone(messages[0]);
 
   const { rawMessages, olderMessages } = splitBudget(messages, cloned);

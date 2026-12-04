@@ -21,13 +21,20 @@ export const REPLY_COUNT_MAX = 6;
 /** Max length of the free-text "reference" guidance for replies. */
 export const REFERENCE_MAX_LEN = 200;
 
-/** @typedef {{ messageCount: number, replyCount: number, referenceNote: string }} Settings */
+/** OpenRouter model used until the user picks one. */
+export const MODEL_DEFAULT = 'anthropic/claude-haiku-5.5';
+
+/** OpenRouter model ids: vendor/name, optionally with a :variant suffix. */
+const MODEL_PATTERN = /^[a-z0-9~][a-z0-9._~-]*\/[a-z0-9][a-z0-9._:-]*$/i;
+
+/** @typedef {{ messageCount: number, replyCount: number, referenceNote: string, model: string }} Settings */
 
 /** @type {Settings} */
 export const SETTINGS_DEFAULTS = {
   messageCount: MESSAGE_COUNT_DEFAULT,
   replyCount: REPLY_COUNT_DEFAULT,
   referenceNote: '',
+  model: MODEL_DEFAULT,
 };
 
 /**
@@ -58,6 +65,17 @@ export function sanitizeReference(value) {
   return value.replace(/\s+/g, ' ').trim().slice(0, REFERENCE_MAX_LEN);
 }
 
+/**
+ * A well-formed OpenRouter model id, or the default.
+ * @param {unknown} value
+ * @returns {string}
+ */
+export function sanitizeModel(value) {
+  if (typeof value !== 'string') return MODEL_DEFAULT;
+  const id = value.trim();
+  return id.length <= 120 && MODEL_PATTERN.test(id) ? id : MODEL_DEFAULT;
+}
+
 function clampInt(value, min, max, fallback) {
   const n = Math.round(Number(value));
   if (!Number.isFinite(n)) return fallback;
@@ -80,6 +98,7 @@ export function getSettings() {
           messageCount: clampMessageCount(items?.messageCount),
           replyCount: clampReplyCount(items?.replyCount),
           referenceNote: sanitizeReference(items?.referenceNote),
+          model: sanitizeModel(items?.model),
         });
       });
     } catch {
@@ -98,6 +117,7 @@ export function saveSettings(patch) {
   if (patch.messageCount != null) clean.messageCount = clampMessageCount(patch.messageCount);
   if (patch.replyCount != null) clean.replyCount = clampReplyCount(patch.replyCount);
   if (patch.referenceNote != null) clean.referenceNote = sanitizeReference(patch.referenceNote);
+  if (patch.model != null) clean.model = sanitizeModel(patch.model);
   return new Promise(resolve => {
     try {
       chrome.storage.sync.set(clean, () => resolve());
@@ -109,9 +129,9 @@ export function saveSettings(patch) {
 
 /**
  * Rough estimate of how long a generation will take, in seconds, based on how
- * much history is read and how many replies are drafted. On-device Gemini Nano
- * is roughly linear in input length and output count; these coefficients are
- * tuned to feel honest rather than precise.
+ * much history is read and how many replies are drafted. A hosted model's time
+ * is dominated by the round trip and output length; these coefficients are
+ * tuned to feel honest rather than precise, and vary a lot by model.
  *
  * @param {number} messageCount
  * @param {number} replyCount
@@ -121,13 +141,12 @@ export function estimateGenerationSeconds(messageCount, replyCount) {
   const m = clampMessageCount(messageCount);
   const r = clampReplyCount(replyCount);
 
-  const base = 2.5;                          // session + prompt overhead
-  const input = m * 0.09;                    // reading + feeding history
-  const summarize = m > 12 ? 1.4 + (m - 12) * 0.1 : 0; // older history gets summarized
-  const output = r * 1.6;                    // each drafted option
+  const base = 1.5;                          // network round trip + queueing
+  const input = m * 0.02;                    // prompt processing
+  const output = r * 0.6;                    // each drafted option
 
-  const est = base + input + summarize + output;
-  const low = Math.max(3, Math.round(est * 0.75));
+  const est = base + input + output;
+  const low = Math.max(1, Math.round(est * 0.6));
   const high = Math.max(low + 1, Math.round(est * 1.5));
   return { low, high };
 }

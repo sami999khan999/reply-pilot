@@ -2,11 +2,17 @@
   "manifest_version": 3,
   "name": "Reply Pilot",
   "version": "1.0.0",
-  "description": "On-device AI reply assistant for WhatsApp, Messenger, Instagram, Telegram, Discord, Slack, X, LinkedIn and Google Chat, using Chrome's built-in Gemini Nano.",
+  "description": "AI reply assistant for WhatsApp, Messenger, Instagram, Telegram, Discord, Slack, X, LinkedIn and Google Chat, powered by OpenRouter models.",
   "minimum_chrome_version": "138",
   "permissions": [
     "storage"
   ],
+  "host_permissions": [
+    "https://openrouter.ai/*"
+  ],
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'none'; base-uri 'none'; connect-src https://openrouter.ai"
+  },
   "action": {
     "default_title": "Reply Pilot",
     "default_popup": "src/popup/popup.html"

@@ -20,8 +20,9 @@ test('the content-script graph resolves', async () => {
     import('../src/content/adapters/whatsapp.js'),
     import('../src/shared/color.js'),
     import('../src/content/ui/theme.js'),
+    import('../src/shared/models.js'),
   ]);
-  assert.equal(modules.length, 12);
+  assert.equal(modules.length, 13);
 });
 
 test('every platform builds an adapter meeting the base contract', async () => {
@@ -144,7 +145,7 @@ test('the service worker registers a message listener on load', async () => {
 test('the popup and content script agree on the settings contract', async () => {
   const settings = await import('../src/shared/settings.js');
   for (const name of ['getSettings', 'saveSettings', 'clampMessageCount', 'clampReplyCount',
-                      'sanitizeReference', 'formatEstimate']) {
+                      'sanitizeReference', 'sanitizeModel', 'formatEstimate']) {
     assert.equal(typeof settings[name], 'function', name);
   }
   assert.ok(settings.MESSAGE_COUNT_MAX >= settings.MESSAGE_COUNT_MIN);

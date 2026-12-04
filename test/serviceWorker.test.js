@@ -1,54 +1,37 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
+import { installFakeFetch, installKeyStore, installChrome, uninstallAll, TEST_KEY } from './helpers/fakeOpenRouter.js';
+
+const POPUP = { id: 'ext-id', url: 'chrome-extension://ext-id/src/popup/popup.html' };
+const CONTENT = { id: 'ext-id', url: 'https://web.whatsapp.com/', tab: { id: 1 } };
+
 /**
  * Drives the worker's message router through the same surface the content
- * script uses, with the AI layer stubbed out.
+ * script uses, with OpenRouter faked behind fetch.
  */
-async function loadWorker() {
-  const listeners = [];
-  globalThis.chrome = {
-    runtime: {
-      onMessage: { addListener: (fn) => listeners.push(fn) },
-      getPlatformInfo: () => {},
-    },
-  };
-
-  const sessions = [];
-  globalThis.LanguageModel = {
-    create: async () => {
-      const session = {
-        turns: [],
-        async prompt(text) {
-          this.turns.push(text);
-          return JSON.stringify({ needsReply: true, reason: 'r', summary: 's', replies: ['reply'] });
-        },
-        destroy() {},
-        clone: async () => globalThis.LanguageModel.create(),
-      };
-      sessions.push(session);
-      return session;
-    },
-  };
+async function loadWorker({ withKey = true, fetchOpts } = {}) {
+  const { listeners } = installChrome();
+  await installKeyStore({ withKey });
+  const calls = installFakeFetch(fetchOpts);
 
   await import(`../src/worker/service-worker.js?t=${Math.random()}`);
   const listener = listeners[0];
 
   /** @returns {Promise<any>} the worker's response */
-  const send = (type, payload) => new Promise((resolve) => listener({ type, payload }, {}, resolve));
+  const send = (type, payload, sender = CONTENT) =>
+    new Promise((resolve) => listener({ type, payload }, sender, resolve));
 
   // The AI layer is a singleton shared across imports, so clear whatever the
   // previous test left warm.
   await send('RESET_SESSION', {});
-  sessions.length = 0;
+  calls.length = 0;
 
-  return { send, sessions };
+  const completions = () => calls.filter(c => c.url.endsWith('/chat/completions'));
+  return { send, calls, completions };
 }
 
-test.afterEach(() => {
-  delete globalThis.chrome;
-  delete globalThis.LanguageModel;
-});
+test.afterEach(uninstallAll);
 
 const conversation = {
   messages: [
@@ -81,7 +64,7 @@ test('generate more continues under the handle it was given', async () => {
 
   const more = await send('GENERATE_MORE', { requestId: 'r2', contextId: 'r1', replyCount: 1 });
   assert.equal(more.ok, true);
-  assert.deepEqual(more.replies, ['reply']);
+  assert.deepEqual(more.replies, ['more'], 'answered by the follow-up turn, not a rebuild');
 });
 
 test('generate more without any context asks the caller to resend', async () => {
@@ -112,23 +95,122 @@ test('aborting an unknown request is harmless', async () => {
   assert.deepEqual(await send('ABORT', { requestId: 'never-existed' }), { ok: true });
 });
 
-test('availability probes both APIs', async () => {
-  const { send } = await loadWorker();
-  const response = await send('CHECK_AVAILABILITY', {});
+test('availability reports whether a key is configured', async () => {
+  const withKey = await loadWorker();
+  assert.deepEqual(await withKey.send('CHECK_AVAILABILITY', {}), { ok: true, configured: true });
+  uninstallAll();
 
-  assert.equal(response.ok, true);
-  assert.equal(response.languageModel, 'no', 'no availability() on the stub');
-  assert.equal(response.summarizer, 'no');
+  const without = await loadWorker({ withKey: false });
+  assert.deepEqual(await without.send('CHECK_AVAILABILITY', {}), { ok: true, configured: false });
 });
 
-test('each generate prompts a session that has seen nothing else', async () => {
-  const { send, sessions } = await loadWorker();
+test('each generate sends only its own conversation', async () => {
+  const { send, completions } = await loadWorker();
   await send('GENERATE', { requestId: 'a', ...conversation, replyCount: 1 });
   await send('GENERATE', { requestId: 'b', ...conversation, replyCount: 1 });
 
-  const used = sessions.filter(s => s.turns.length > 0);
-  assert.equal(used.length, 2);
-  for (const session of used) assert.equal(session.turns.length, 1);
+  assert.equal(completions().length, 2);
+  for (const c of completions()) assert.equal(c.body.messages.length, 2);
+});
+
+test('generate uses the model the panel sent, else the stored one', async () => {
+  const { send, completions } = await loadWorker();
+  await send('GENERATE', { requestId: 'a', ...conversation, replyCount: 1, model: 'openai/gpt-6.2-sol' });
+  await send('GENERATE', { requestId: 'b', ...conversation, replyCount: 1 });
+
+  assert.equal(completions()[0].body.model, 'openai/gpt-6.2-sol');
+  assert.equal(completions()[1].body.model, 'anthropic/claude-haiku-5.5', 'the default');
+});
+
+test('generate more keeps using the conversation\'s model', async () => {
+  const { send, completions } = await loadWorker();
+  await send('GENERATE', { requestId: 'r1', ...conversation, replyCount: 1, model: 'x/chosen' });
+  await send('GENERATE_MORE', { requestId: 'r2', contextId: 'r1', replyCount: 1 });
+  assert.equal(completions()[1].body.model, 'x/chosen');
+});
+
+test('the generate response does not leak internal fields', async () => {
+  const { send } = await loadWorker();
+  const response = await send('GENERATE', { requestId: 'r1', ...conversation, replyCount: 1 });
+  assert.equal(response.model, undefined);
+});
+
+// ── Key management ───────────────────────────────────────────────────────────
+
+test('content scripts cannot manage the key', async () => {
+  const { send } = await loadWorker();
+  for (const type of ['KEY_STATUS', 'SET_API_KEY', 'CLEAR_API_KEY']) {
+    const response = await send(type, { apiKey: 'sk-or-v1-' + 'b'.repeat(64) }, CONTENT);
+    assert.equal(response.ok, false, type);
+    assert.equal(response.error, 'Not allowed.');
+  }
+  // Still configured with the original key.
+  assert.deepEqual(await send('KEY_STATUS', {}, POPUP), { ok: true, configured: true, hint: 'aaaa' });
+});
+
+test('the popup is trusted even when it is opened in a tab', async () => {
+  const { send } = await loadWorker();
+  const inTab = { ...POPUP, tab: { id: 7 }, origin: 'chrome-extension://ext-id' };
+  assert.deepEqual(await send('KEY_STATUS', {}, inTab), { ok: true, configured: true, hint: 'aaaa' });
+});
+
+test('a sender claiming the popup URL from another origin is refused', async () => {
+  const { send } = await loadWorker();
+  const spoof = { ...POPUP, origin: 'https://web.whatsapp.com' };
+  assert.equal((await send('CLEAR_API_KEY', {}, spoof)).ok, false);
+});
+
+test('pages from other extensions or origins are refused too', async () => {
+  const { send } = await loadWorker();
+  const other = { id: 'someone-else', url: 'chrome-extension://someone-else/src/popup/popup.html' };
+  assert.equal((await send('CLEAR_API_KEY', {}, other)).ok, false);
+  assert.equal((await send('CLEAR_API_KEY', {}, { id: 'ext-id' })).ok, false, 'no url, no trust');
+});
+
+test('the popup can set, inspect and clear the key, and never gets it back', async () => {
+  const { send, calls } = await loadWorker({ withKey: false });
+  const newKey = 'sk-or-v1-' + '1234567890abcdef'.repeat(4);
+
+  const saved = await send('SET_API_KEY', { apiKey: `  ${newKey}  ` }, POPUP);
+  assert.deepEqual(saved, { ok: true, configured: true, hint: 'cdef' });
+  assert.ok(!JSON.stringify(saved).includes(newKey));
+
+  const verify = calls.find(c => c.url === 'https://openrouter.ai/api/v1/key');
+  assert.equal(verify.init.headers.Authorization, `Bearer ${newKey}`, 'verified before saving');
+
+  const status = await send('KEY_STATUS', {}, POPUP);
+  assert.ok(!JSON.stringify(status).includes(newKey));
+
+  assert.deepEqual(await send('CLEAR_API_KEY', {}, POPUP), { ok: true, configured: false, hint: '' });
+  assert.deepEqual(await send('CHECK_AVAILABILITY', {}), { ok: true, configured: false });
+});
+
+test('a key OpenRouter rejects is not saved', async () => {
+  const { send } = await loadWorker({ withKey: false, fetchOpts: { status: (url) => (url.endsWith('/key') ? 401 : 200) } });
+  const response = await send('SET_API_KEY', { apiKey: TEST_KEY }, POPUP);
+  assert.equal(response.ok, false);
+  assert.equal(response.code, 'BAD_KEY');
+  assert.ok(!response.error.includes(TEST_KEY));
+  assert.deepEqual(await send('KEY_STATUS', {}, POPUP), { ok: true, configured: false, hint: '' });
+});
+
+test('malformed keys are refused without a network call', async () => {
+  const { send, calls } = await loadWorker({ withKey: false });
+  for (const apiKey of ['', 'hello', 'sk-proj-123', 'sk-or-v1-short', null, 42]) {
+    assert.equal((await send('SET_API_KEY', { apiKey }, POPUP)).ok, false, String(apiKey));
+  }
+  assert.equal(calls.length, 0);
+});
+
+test('the model list keeps text models and drops batch variants', async () => {
+  const { send } = await loadWorker();
+  const { ok, models } = await send('LIST_MODELS', {});
+  assert.equal(ok, true);
+  assert.deepEqual(models.map(m => m.id), ['anthropic/claude-haiku-5.5', 'free/llm:free']);
+  assert.equal(models.find(m => m.id === 'free/llm:free').free, true);
+  const haiku = models.find(m => m.id === 'anthropic/claude-haiku-5.5');
+  assert.equal(haiku.prompt, 1, 'USD per token becomes USD per million tokens');
+  assert.equal(haiku.completion, 5);
 });
 
 test('a stale handle never continues another conversation\'s session', async () => {

@@ -7,67 +7,83 @@
   <link rel="stylesheet" href="popup.css">
 </head>
 <body>
-  <div class="rp-pop">
-    <!-- Masthead -->
-    <header class="rp-pop-header">
-      <div class="rp-pop-logo" aria-hidden="true">
-        <svg viewBox="0 0 24 24">
-          <path d="M12 2 L20 20 L12 16 L4 20 Z" />
-        </svg>
+  <main class="pop">
+
+    <!-- Boarding pass: the identity, and the status at a glance -->
+    <header class="pass">
+      <div class="pass-main">
+        <img class="pass-logo" src="../../icons/icon.svg" alt="" width="38" height="38">
+        <div class="pass-titles">
+          <h1>Reply Pilot</h1>
+          <p>Chat replies, drafted for you</p>
+        </div>
       </div>
-      <div class="rp-pop-titles">
-        <h1>Reply Pilot</h1>
-        <span class="rp-pop-sub">FLIGHT SETTINGS</span>
+      <div class="pass-stub">
+        <span class="pass-stub-label">Status</span>
+        <span class="status" id="status" data-state="unknown">…</span>
       </div>
     </header>
 
-    <!-- Messages-to-read card -->
-    <section class="rp-card">
-      <div class="rp-card-head">
-        <span class="rp-label">Messages to read</span>
-        <output class="rp-readout" id="rp-count-readout" for="rp-count">20</output>
+    <!-- API key -->
+    <section class="card">
+      <div class="row">
+        <div class="row-text">
+          <h2 id="key-label">OpenRouter key</h2>
+          <p id="key-note">Encrypted, and it stays in the extension</p>
+        </div>
+        <a class="chip chip-link" href="https://openrouter.ai/keys" target="_blank" rel="noopener noreferrer" id="key-get">Get a key ↗</a>
       </div>
 
-      <input
-        type="range"
-        id="rp-count"
-        class="rp-range"
-        min="6"
-        max="60"
-        step="1"
-        value="20"
-        aria-label="Number of messages to read"
-      />
+      <form class="key-form" id="key-form" autocomplete="off" hidden>
+        <input
+          type="password"
+          id="key-input"
+          class="input"
+          placeholder="sk-or-v1-…"
+          autocomplete="off"
+          autocapitalize="off"
+          spellcheck="false"
+          aria-labelledby="key-label"
+        />
+        <button type="submit" class="btn btn-primary" id="key-save">Save</button>
+        <button type="button" class="btn btn-quiet" id="key-cancel" hidden>Cancel</button>
+      </form>
 
-      <div class="rp-scale">
-        <span>6</span>
-        <span>Fewer · faster</span>
-        <span>60</span>
+      <div class="key-set" id="key-set" hidden>
+        <span class="key-mask"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>••••&nbsp;<span id="key-hint"></span></span>
+        <button type="button" class="btn btn-quiet" id="key-change">Change</button>
+        <button type="button" class="btn btn-quiet btn-danger" id="key-remove">Remove</button>
       </div>
-
-      <div class="rp-presets" id="rp-presets">
-        <button type="button" class="rp-chip" data-value="10">10</button>
-        <button type="button" class="rp-chip" data-value="20">20</button>
-        <button type="button" class="rp-chip" data-value="35">35</button>
-        <button type="button" class="rp-chip" data-value="50">50</button>
-      </div>
-
-      <p class="rp-help">
-        Reply Pilot reads the most recent messages in the open chat —
-        <strong>your own and everyone else's counted together</strong> — up to this
-        number. Lower it if the extension feels slow or reads too much.
-      </p>
     </section>
 
-    <!-- Footer -->
-    <footer class="rp-pop-footer">
-      <span class="rp-save" id="rp-save" data-state="idle">
-        <svg class="rp-save-check" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12 l5 5 L20 6" /></svg>
-        <span class="rp-save-text">Saved automatically</span>
-      </span>
-      <span class="rp-privacy">On-device · nothing leaves your machine</span>
+    <!-- Model -->
+    <section class="card">
+      <div class="row">
+        <div class="row-text">
+          <h2>Model</h2>
+          <p>Default for every chat</p>
+        </div>
+      </div>
+      <div id="model-slot"></div>
+    </section>
+
+    <!-- Messages to read -->
+    <section class="card">
+      <div class="row">
+        <div class="row-text">
+          <h2><label for="count">Messages to read</label></h2>
+          <p>Latest in the chat, yours and theirs</p>
+        </div>
+        <output class="chip chip-value" id="count-value" for="count">20</output>
+      </div>
+      <input type="range" id="count" class="range" min="6" max="60" step="1" value="20">
+    </section>
+
+    <footer class="foot">
+      <span id="foot-text">Sent to OpenRouter only when you press Generate</span>
+      <span class="saved" id="saved" aria-live="polite">✓ Saved</span>
     </footer>
-  </div>
+  </main>
 
   <script type="module" src="popup.js"></script>
 </body>

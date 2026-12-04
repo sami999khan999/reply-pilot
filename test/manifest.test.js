@@ -74,9 +74,22 @@ test('every platform we claim to support is actually injected on', async () => {
 });
 
 test('the extension asks for no more permissions than it uses', () => {
-  // Everything else is on-device; storage holds preferences only.
+  // storage holds preferences; the only host reached is OpenRouter.
   assert.deepEqual(manifest.permissions, ['storage']);
-  assert.equal(manifest.host_permissions, undefined);
+  assert.deepEqual(manifest.host_permissions, ['https://openrouter.ai/*']);
+});
+
+test('extension pages can only load their own scripts and only talk to OpenRouter', () => {
+  // The popup and worker handle the API key; this keeps injected or remote
+  // code out of them and blocks sending anything anywhere else.
+  const csp = manifest.content_security_policy.extension_pages;
+  assert.match(csp, /script-src 'self'(;|$)/);
+  assert.match(csp, /connect-src https:\/\/openrouter\.ai(;|$)/);
+});
+
+test('the API key code is never exposed to web pages', () => {
+  const exposed = manifest.web_accessible_resources.flatMap(e => e.resources);
+  assert.ok(exposed.every(r => !r.startsWith('src/worker')), 'worker modules must not be web-accessible');
 });
 
 test('the service worker is a module, matching its import statements', () => {

@@ -1,12 +1,13 @@
 /*
  * popup.css — Browser-action popup for Reply Pilot.
  *
- * Identity: a boarding pass. The amber ticket across the top carries the mark
+ * Identity: a boarding pass. The green ticket across the top carries the mark
  * and the status (its tear-off stub); everything below is a plain card with a
- * title, a one-line subtitle and a value chip, on deep ink navy. Amber appears
+ * title, a one-line subtitle and a value chip, on near-black. Green appears
  * only where it means something: the pass, the current value, the selection.
  *
- * The --rp-* tokens match the in-page panel's, so the shared model picker and
+ * The --rp-* values are the ones the in-page panel derives on WhatsApp dark, so
+ * the two look alike, and the shared model picker and
  * glass scrollbars look the same in both.
  */
 
@@ -14,16 +15,16 @@
 
 :root {
   color-scheme: dark;
-  --rp-bg: #0c111d;
-  --rp-surface: #131a2b;
-  --rp-border: rgba(160, 180, 225, 0.12);
-  --rp-border-strong: rgba(160, 180, 225, 0.26);
-  --rp-text: #eef1f8;
-  --rp-muted: #8f9bb8;
-  --rp-dim: #5f6a86;
-  --rp-accent: #ffb454;
-  --rp-accent-2: #ff8a3d;
-  --rp-on-accent: #1d1306;
+  --rp-bg: #161717;
+  --rp-surface: #262727;
+  --rp-border: rgba(255, 255, 255, 0.12);
+  --rp-border-strong: rgba(255, 255, 255, 0.26);
+  --rp-text: #fafafa;
+  --rp-muted: #bababa;
+  --rp-dim: #969696;
+  --rp-accent: #25d366;
+  --rp-accent-2: #1ead54;
+  --rp-on-accent: #000000;
   --rp-success: #4ade80;
   --rp-error: #f87171;
   --rp-radius-sm: 9px;
@@ -36,7 +37,7 @@ body {
   font: 13px/1.4 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   color: var(--rp-text);
   background:
-    radial-gradient(120% 60% at 50% -10%, rgba(255, 170, 70, 0.13), transparent 60%),
+    radial-gradient(120% 60% at 50% -10%, rgba(37, 211, 102, 0.1), transparent 60%),
     var(--rp-bg);
   -webkit-font-smoothing: antialiased;
 }
@@ -52,9 +53,9 @@ body {
   position: relative;
   display: flex;
   border-radius: 14px;
-  background: linear-gradient(120deg, #ffc46b 0%, #ffa14a 60%, #ff8a3d 100%);
+  background: linear-gradient(120deg, color-mix(in srgb, var(--rp-accent) 82%, white) 0%, var(--rp-accent) 55%, var(--rp-accent-2) 100%);
   color: var(--rp-on-accent);
-  box-shadow: 0 8px 24px rgba(255, 138, 61, 0.18);
+  box-shadow: 0 8px 24px rgba(37, 211, 102, 0.18);
   /* The perforation notches: two bites out of the ticket, top and bottom,
      where the stub tears off. */
   -webkit-mask:
@@ -74,14 +75,11 @@ body {
   padding: 14px 12px 14px 14px;
 }
 
-.pass-logo {
-  width: 38px;
-  height: 38px;
-  flex-shrink: 0;
-  border-radius: 10px;
-  /* The icon is itself an amber tile: set it on ink so it reads on the pass. */
-  box-shadow: 0 0 0 2px rgba(29, 19, 6, 0.85);
-}
+/* The panel's mark: a dark bubble carrying a green plane. */
+.pass-logo { width: 36px; height: 36px; flex-shrink: 0; }
+.pass-logo-bubble { fill: var(--rp-on-accent); }
+.pass-logo-plane { fill: var(--rp-accent); }
+.pass-logo-plane-2 { fill: var(--rp-accent-2); }
 
 .pass-titles h1 { font-size: 16px; font-weight: 800; letter-spacing: -0.2px; line-height: 1.15; }
 .pass-titles { min-width: 0; }
@@ -96,7 +94,7 @@ body {
   justify-content: center;
   gap: 4px;
   /* the tear line */
-  border-left: 2px dashed rgba(29, 19, 6, 0.3);
+  border-left: 2px dashed rgba(0, 0, 0, 0.3);
 }
 
 .pass-stub-label {
@@ -124,7 +122,7 @@ body {
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: rgba(29, 19, 6, 0.4);
+  background: rgba(0, 0, 0, 0.4);
 }
 
 .status[data-state="ready"]::before { background: #166534; box-shadow: 0 0 0 2px rgba(22, 101, 52, 0.2); }
@@ -279,7 +277,7 @@ body {
   width: 17px;
   height: 17px;
   border-radius: 50%;
-  background: #fff7ec;
+  background: #ffffff;
   border: 3px solid var(--rp-accent-2);
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
   cursor: pointer;

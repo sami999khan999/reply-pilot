@@ -37,11 +37,14 @@ const ACK_SAMPLE_COUNT = 6;
  *   rootMessage: import('../../content/adapters/base.js').Message|null,
  *   ackSamples: string[],
  *   others: import('../../content/adapters/base.js').Message[],
- * }}
+ *   broadcast: boolean,
+ * }} `broadcast`: the root is an announcement several people responded to. When
+ * false, rootMessage is only a guess and must not be handed to the model as the
+ * message to answer, or it outranks a question asked of me after it.
  */
 export function findRoot(messages) {
   if (!messages || messages.length === 0) {
-    return { rootMessage: null, ackSamples: [], others: [] };
+    return { rootMessage: null, ackSamples: [], others: [], broadcast: false };
   }
 
   const recent = messages.slice(-BURST_SIZE);
@@ -71,6 +74,7 @@ export function findRoot(messages) {
     // detected or fell back to the earliest substantive message.
     ackSamples: collectAcks(recent, rootMessage),
     others: recent,
+    broadcast: detected !== null,
   };
 }
 
@@ -184,11 +188,22 @@ function fallbackRoot(recent) {
  */
 function collectAcks(recent, rootMessage) {
   const rootId = rootMessage?.id;
-  const acks = [];
-  for (let i = 0; i < recent.length; i++) {
-    const m = recent[i];
-    if (m.isMe || m.id === rootId || m.text.length > ACK_MAX_LEN) continue;
-    acks.push(m.text);
-  }
+  // Only what came after the root can be a response to it.
+  const from = recent.findIndex(m => m.id === rootId) + 1;
+  const after = recent.slice(from).filter(m => !m.isMe && m.id !== rootId && m.text.length <= ACK_MAX_LEN);
+  // Where people quoted the root, the ones quoting it are the responses. Either
+  // way, a question or a mention of me is not an acknowledgement: listed as one,
+  // "@Sami can you share the guide?" became a sample of the tone to reply in.
+  const quoting = rootMessage ? after.filter(m => m.quotedText && quotes(m.quotedText, rootMessage.text)) : [];
+  const acks = (quoting.length > 0 ? quoting : after)
+    .filter(m => !m.mentionsMe && !m.text.includes('?'))
+    .map(m => m.text);
   return acks.slice(-ACK_SAMPLE_COUNT);
+}
+
+/** Whether a quote is of `text`: quotes are often cut short, or carry the author first. */
+function quotes(quoted, text) {
+  const q = normalizeText(quoted);
+  const t = normalizeText(text);
+  return q.length > 0 && (t.includes(q) || q.includes(t) || similarity(q.slice(0, COMPARE_MAX_LEN), t.slice(0, COMPARE_MAX_LEN)) > MATCH_THRESHOLD);
 }

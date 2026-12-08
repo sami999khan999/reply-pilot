@@ -27,7 +27,7 @@ export function classify(messages, { myName = 'Me' } = {}) {
     m.mentionsMe ||
     quotesMe(m.quotedText, myTexts) ||
     namesMe(m.text, myName) ||
-    asksSomething(m.text)
+    (!isGroup && asksSomething(m.text))
   ));
 
   if (addressedToMe) {
@@ -35,6 +35,24 @@ export function classify(messages, { myName = 'Me' } = {}) {
       needsReply: true,
       confidence: 'high',
       reason: 'You were directly addressed or a question was asked.',
+    };
+  }
+
+  // "ok", "thanks", "👍" after something I said closes the exchange.
+  if (myTexts.length > 0 && recentFromOthers.length > 0 && recentFromOthers.every(m => isAcknowledgement(m.text))) {
+    return {
+      needsReply: false,
+      confidence: 'medium',
+      reason: 'They acknowledged your last message.',
+    };
+  }
+
+  // In a group, a question nobody aimed at me may be for anyone.
+  if (isGroup && recentFromOthers.some(m => asksSomething(m.text))) {
+    return {
+      needsReply: true,
+      confidence: 'medium',
+      reason: 'Someone asked the group a question.',
     };
   }
 
@@ -100,6 +118,26 @@ export function classify(messages, { myName = 'Me' } = {}) {
 }
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
+
+/**
+ * Words that close an exchange rather than open one, in English and in the
+ * romanized Bangla and Hindi the chats are often written in.
+ */
+const ACK_WORDS = new Set([
+  'ok', 'okay', 'okk', 'okey', 'k', 'kk', 'oki', 'okie', 'alright', 'aight', 'sure', 'fine', 'cool', 'nice', 'great',
+  'thanks', 'thank', 'you', 'thx', 'ty', 'tnx', 'tq', 'much', 'a', 'lot', 'so', 'noted', 'got', 'it', 'done', 'perfect',
+  'np', 'no', 'problem', 'welcome', 'yw', 'hmm', 'hm', 'mm', 'haha', 'lol', 'yes', 'yeah', 'yep', 'yup', 'right',
+  'acha', 'accha', 'achha', 'acchha', 'thik', 'ache', 'ase', 'ase', 'ache', 'hae', 'hai', 'theek', 'thanku', 'dhonnobad',
+  'shukriya', 'ji', 'sir', 'bro', 'vai', 'bhai', 'boss', 'dear',
+]);
+
+/** A short message made only of acknowledgement words, emoji or punctuation. */
+function isAcknowledgement(text) {
+  if (asksSomething(text)) return false;
+  const words = text.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, ' ').split(/\s+/).filter(Boolean);
+  if (words.length > 5) return false;
+  return words.every(w => ACK_WORDS.has(w) || /^(o+k+|k+|h+m+|ha(ha)+|thanks+)$/.test(w));
+}
 
 /** A question mark inside a link is not a question. */
 function asksSomething(text) {

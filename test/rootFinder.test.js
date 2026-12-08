@@ -18,7 +18,7 @@ const msg = (id, sender, text, extra = {}) => ({
 });
 
 test('returns nothing for an empty conversation', () => {
-  assert.deepEqual(findRoot([]), { rootMessage: null, ackSamples: [], others: [] });
+  assert.deepEqual(findRoot([]), { rootMessage: null, ackSamples: [], others: [], broadcast: false });
 });
 
 test('picks the announcement everyone is quoting as the root', () => {
@@ -111,4 +111,43 @@ test('stays well under 20ms on the worst-case burst', () => {
   const perCall = (performance.now() - started) / 10;
 
   assert.ok(perCall < 20, `findRoot took ${perCall.toFixed(2)}ms per call`);
+});
+
+test('an ordinary group chat is not treated as an announcement thread', () => {
+  // The guessed root used to reach the model as "the message to respond to",
+  // outranking the question asked of me after it.
+  const messages = [
+    msg('1', 'Rafi', 'Did anyone finish the assignment for the database course?', { isGroup: true }),
+    msg('2', 'Me', 'Yes, I submitted it yesterday', { isGroup: true }),
+    msg('3', 'Nadia', 'Guys the class tomorrow is moved to 10am in room 402', { isGroup: true }),
+    msg('4', 'Rafi', 'ok', { isGroup: true }),
+    msg('5', 'Tanvir', 'noted', { isGroup: true }),
+    msg('6', 'Rafi', 'Sami can you send me your ER diagram?', { isGroup: true }),
+  ];
+  assert.equal(findRoot(messages).broadcast, false);
+});
+
+test('an announcement thread is reported, with only later messages as responses', () => {
+  const messages = [
+    msg('1', 'A', 'hi all', { isGroup: true }),
+    msg('2', 'Boss', NOTICE, { isGroup: true }),
+    ...['Noted', 'Okay boss'].map((t, i) =>
+      msg(String(i + 3), 'P' + i, t, { isGroup: true, quotedText: NOTICE })),
+  ];
+  const { rootMessage, ackSamples, broadcast } = findRoot(messages);
+  assert.equal(broadcast, true);
+  assert.equal(rootMessage.id, '2');
+  assert.deepEqual(ackSamples, ['Noted', 'Okay boss']);
+});
+
+test('a question after an announcement is not a sample acknowledgement of it', () => {
+  const messages = [
+    msg('1', 'Boss', NOTICE, { isGroup: true }),
+    msg('2', 'A', 'Noted sir', { isGroup: true, quotedText: NOTICE }),
+    msg('3', 'B', 'Okay', { isGroup: true, quotedText: NOTICE }),
+    msg('4', 'C', '@Sami can you share the VPN guide?', { isGroup: true, mentionsMe: true }),
+    msg('5', 'D', 'lol', { isGroup: true }),
+  ];
+  // Where people quoted it, only those quoting it responded to it.
+  assert.deepEqual(findRoot(messages).ackSamples, ['Noted sir', 'Okay']);
 });

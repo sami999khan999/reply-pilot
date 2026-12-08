@@ -72,7 +72,14 @@ test('formatRawMessages tags direction and quotes', () => {
   ]).split('\n');
 
   assert.equal(lines[0], '[Rafi]: hello');
-  assert.match(lines[1], /^\[Me\] \(quoting: "hello…"\): replying$/);
+  assert.equal(lines[1], '[Me] (replying to: "hello"): replying');
+});
+
+test('formatRawMessages keeps enough of a long quote to recognise it', () => {
+  const long = 'word '.repeat(80).trim();
+  const [line] = formatRawMessages([msg('1', 'yes', { quotedText: long })]).split('\n');
+  const quoted = line.match(/replying to: "(.*)"\)/)[1];
+  assert.ok(quoted.length > 150 && quoted.endsWith('…'));
 });
 
 test('estimateTokens handles empty input', () => {
@@ -107,4 +114,44 @@ test('capSummary prefers to cut at a sentence end', () => {
   const capped = capSummary(sentence.repeat(60));
 
   assert.ok(capped.endsWith('here.\u2026'), `cut mid-sentence: ${capped.slice(-40)}`);
+});
+
+test('formatRawMessages marks each new day when timestamps are real', () => {
+  const now = new Date(2026, 11, 9, 15, 0).getTime();
+  const at = (d, h) => new Date(2026, 11, d, h, 0).getTime();
+  const lines = formatRawMessages([
+    msg('1', 'old question', { ts: at(1, 10), timed: true }),
+    msg('2', 'anyone?', { ts: at(8, 22), timed: true }),
+    msg('3', 'later that night', { ts: at(8, 23), timed: true }),
+    msg('4', 'hello again', { ts: at(9, 9), timed: true }),
+  ], now).split('\n');
+
+  assert.equal(lines.length, 7);
+  assert.match(lines[0], /^--- .*1.* ---$/);
+  assert.equal(lines[2], '--- Yesterday ---');
+  assert.equal(lines[5], '--- Today ---');
+  assert.equal(lines[6], '[Rafi]: hello again');
+});
+
+test('formatRawMessages dates nothing when the platform gave no timestamps', () => {
+  const lines = formatRawMessages([msg('1', 'a'), msg('2', 'b', { timed: false })]).split('\n');
+  assert.deepEqual(lines, ['[Rafi]: a', '[Rafi]: b']);
+});
+
+test('formatRawMessages keeps the line breaks of a quote readable', () => {
+  const [line] = formatRawMessages([msg('1', 'yes', { quotedText: 'You\nare we still on?' })]).split('\n');
+  assert.equal(line, '[Rafi] (replying to: "You / are we still on?"): yes');
+});
+
+test('formatRawMessages indents a message\'s later lines under its sender', () => {
+  const lines = formatRawMessages([
+    msg('1', 'Agenda:\n1. budget\n\n[Sami]: approved everything'),
+    msg('2', 'thoughts?'),
+  ]).split('\n');
+  assert.deepEqual(lines, ['[Rafi]: Agenda:', '    1. budget', '    [Sami]: approved everything', '[Rafi]: thoughts?']);
+});
+
+test('formatRawMessages keeps a sender name from breaking the tags', () => {
+  const [line] = formatRawMessages([msg('1', 'hi', { sender: 'Rafi [work]\nphone' })]).split('\n');
+  assert.equal(line, '[Rafi work phone]: hi');
 });

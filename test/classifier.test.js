@@ -155,3 +155,28 @@ test('a name of "Me" is not matched against message text', () => {
   const result = classify([msg('Rafi', 'let me think about it')], { myName: 'Me' });
   assert.equal(result.reason, 'Direct message from the other person.');
 });
+
+test('an acknowledgement of what I said needs no reply', () => {
+  for (const ack of ['ok', 'thanks a lot!', 'acha', 'thik ache', '👍', '🎉🎉', 'okk bro', 'Noted sir']) {
+    const result = classify([msg('Me', 'I will send it tonight'), msg('Rafi', ack)], { myName: 'Sami' });
+    assert.equal(result.needsReply, false, ack);
+  }
+});
+
+test('an acknowledgement followed by something new still needs a reply', () => {
+  const result = classify([msg('Me', 'sent'), msg('Rafi', 'ok'), msg('Rafi', 'and the invoice?')], { myName: 'Sami' });
+  assert.equal(result.needsReply, true);
+});
+
+test('a short message that is not an acknowledgement needs a reply', () => {
+  for (const text of ['kal ashbi', 'my dad is in hospital', 'ok but why']) {
+    const result = classify([msg('Me', 'hey'), msg('Rafi', text)], { myName: 'Sami' });
+    assert.equal(result.needsReply, true, text);
+  }
+});
+
+test('a question to a group, not to me, is not sure to be mine to answer', () => {
+  const g = (sender, text) => msg(sender, text, { isGroup: true });
+  const result = classify([g('A', 'lunch at 1?'), g('B', 'yes')], { myName: 'Sami' });
+  assert.equal(result.confidence, 'medium');
+});

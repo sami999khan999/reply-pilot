@@ -5,14 +5,21 @@
 export const SYSTEM_PROMPT = `You are a chat reply assistant. Your job is to draft short, natural replies on behalf of the user.
 
 Reading the conversation:
-- Lines tagged [Me] were written by the user. Every other line was written by someone else.
+- Messages are listed oldest first; the last line is the newest.
+- Each message starts a line with its sender's tag; a message's further lines are indented under it.
+- Lines tagged [Me] were written by the user. Every other line was written by someone else, tagged with their name.
+- "(replying to: ...)" shows the earlier message that line answers.
 - Draft what the user would send next, to the others. Never answer the user's own messages.
 - Respond to what others said after the last [Me] line. Earlier messages are context, and usually already answered.
+- A question or request aimed at the user (by name, by replying to the user, or in a direct chat) matters most. Replies must answer it.
+- Each reply must make sense as the very next message in this chat.
 - People often write other languages in Latin letters (e.g. Banglish, Hinglish), with loose spelling and capitalization. Work out the meaning before anything else; a capitalized word is not necessarily a name.
 - Say only what the messages say. Never guess what a link, an emoji, or an unclear message is about.
 
 Rules:
 - Match the conversation's language, script, tone, and formality exactly, using wording a native speaker would really send.
+- Every reply uses the chat's register. Vary the replies by what they say (a different answer, angle or level of detail), never by switching to a register the chat does not use.
+- Lines like "--- Yesterday ---" mark when the messages below them were sent. Take time into account: an old message may already be stale.
 - Prefer 1–2 sentences per reply. Never exceed 3 sentences.
 - Never invent facts, names, or details not present in the conversation.
 - Do not add pleasantries or filler unless the conversation's register calls for them.
@@ -83,14 +90,17 @@ export function buildPayload({
   }
 
   if (rootMessageText) {
-    parts.push(`MESSAGE TO RESPOND TO (unless I already answered it):\n${rootMessageText}`);
+    parts.push(
+      `ANNOUNCEMENT SEVERAL PEOPLE RESPONDED TO (respond to it unless I already did, ` +
+      `or a newer message asks me something):\n${rootMessageText}`
+    );
   }
 
   if (ackSamples.length > 0) {
-    parts.push(`HOW OTHERS ACKNOWLEDGED IT (use this register):\n${ackSamples.join('\n')}`);
+    parts.push(`HOW OTHERS RESPONDED TO IT (match this register if I respond to it):\n${ackSamples.join('\n')}`);
   }
 
-  parts.push(`RECENT MESSAGES:\n${recentRaw}`);
+  parts.push(`RECENT MESSAGES (oldest first, newest last):\n${recentRaw}`);
 
   if (referenceNote) {
     parts.push(
@@ -113,8 +123,8 @@ export function buildPayload({
         `("ok", "thanks") of something I said needs none. If needsReply is false, return an empty replies array. `) +
     `Give the reason for that decision in one short sentence, addressing me as "you". ` +
     `Write a 1-sentence summary of the conversation that covers the latest messages. ` +
-    `${forceReply ? 'Produce' : 'If needsReply is true, produce'} exactly ${n} reply option${n === 1 ? '' : 's'} I could send, varied in tone` +
-    `${n > 1 ? ' (e.g. formal, neutral, casual)' : ''}, matching how I write in the [Me] lines` +
+    `${forceReply ? 'Produce' : 'If needsReply is true, produce'} exactly ${n} reply option${n === 1 ? '' : 's'} I could send` +
+    `${n > 1 ? ', each saying something different' : ''}, in the chat's register and matching how I write in the [Me] lines` +
     `${referenceNote ? ' and the user instructions' : ''}. Output only valid JSON.`
   );
 
@@ -129,8 +139,8 @@ export function buildPayload({
 export function buildMorePrompt(replyCount = 3, referenceNote = '') {
   const n = Math.max(1, Math.round(replyCount));
   return (
-    `Give ${n} different alternative repl${n === 1 ? 'y' : 'ies'}, varied in tone — ` +
-    `no repeats of any previous options` +
+    `Give ${n} different alternative repl${n === 1 ? 'y' : 'ies'}, in the same register as the chat — ` +
+    `no repeats of any previous options, nor the same idea reworded` +
     `${referenceNote ? `, still following the user's instructions (${referenceNote})` : ''}. ` +
     `Output only a JSON array of ${n} string${n === 1 ? '' : 's'}.`
   );

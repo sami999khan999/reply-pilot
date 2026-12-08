@@ -21,6 +21,7 @@ import { promptForReplies, promptForMoreReplies, resetSession, hasSession } from
 import { summarizeHistory } from './ai/summarizer.js';
 import { splitBudget, formatRawMessages, capSummary } from './ai/budget.js';
 import { buildPayload, buildMorePrompt, buildMoreSchema } from './ai/prompts.js';
+import { replyKey } from './ai/answer.js';
 import { getKeyStatus, saveApiKey, clearApiKey, normalizeApiKey, redactSecrets } from './ai/keyStore.js';
 import { verifyApiKey, listModels } from './ai/openrouter.js';
 import { getSettings, sanitizeModel } from '../shared/settings.js';
@@ -249,10 +250,10 @@ async function handleGenerate({
 
   // Step 1: Heuristics — does this even need a reply, and what is it replying to?
   const classification = classify(messages, { myName });
-  const { rootMessage, ackSamples } = findRoot(messages);
+  const { rootMessage, ackSamples, broadcast } = findRoot(messages);
 
   // Step 2: Split into raw recent vs. older (summarizable)
-  const { rawMessages, olderMessages } = splitBudget(messages, rootMessage);
+  const { rawMessages, olderMessages } = splitBudget(messages, broadcast ? rootMessage : null);
 
   // Step 3: Summarize older history
   const olderSummary = capSummary(await summarizeHistory(olderMessages));
@@ -261,9 +262,11 @@ async function handleGenerate({
   const recentRaw = formatRawMessages(rawMessages);
 
   // Step 5: Build prompt payload
-  // A root message and its acknowledgements only mean something in a group. In a
-  // direct chat the transcript already shows what is unanswered.
-  const isGroup = conversationType === 'group';
+  // A root message and its acknowledgements only mean something in a group
+  // thread where several people answered one announcement. Anywhere else the
+  // root is a guess, and naming it as the message to respond to made the model
+  // answer it instead of a question asked of me after it.
+  const isGroup = conversationType === 'group' && broadcast;
   const promptPayload = buildPayload({
     conversationType,
     myName,
@@ -353,6 +356,10 @@ async function handleGenerateMore({
   // what the session was built for.
   const sessionServesThisChat = _context !== null && _context.id === contextId;
 
+  // Models asked for "different" replies still hand back ones already shown.
+  const shown = new Set(previousReplies.map(replyKey));
+  const fresh = (replies) => replies.filter(r => !shown.has(replyKey(r)));
+
   if (sessionServesThisChat && hasSession()) {
     try {
       const replies = await promptForMoreReplies(
@@ -361,7 +368,8 @@ async function handleGenerateMore({
         replyCount,
         { signal },
       );
-      if (replies.length > 0) return { replies, contextId };
+      const unseen = fresh(replies);
+      if (unseen.length > 0) return { replies: unseen, contextId };
     } catch (err) {
       if (isAbort(err)) throw err;
       // Otherwise fall through and rebuild.
@@ -395,5 +403,5 @@ async function handleGenerateMore({
     model: result.model,
   };
 
-  return { replies: result.replies || [], contextId: requestId };
+  return { replies: fresh(result.replies || []), contextId: requestId };
 }

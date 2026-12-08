@@ -260,3 +260,15 @@ test('a stale handle never continues another conversation\'s session', async () 
   assert.equal(wrongChat.ok, false);
   assert.equal(wrongChat.code, 'CONTEXT_LOST', 'the caller is asked to resend rather than served chat A');
 });
+
+test('generate more never hands back a reply already shown', async () => {
+  let n = 0;
+  const answers = [
+    JSON.stringify({ needsReply: true, reason: 'r', summary: 's', replies: ['yes coming', 'on my way'] }),
+    JSON.stringify(['Yes, coming!', 'on my way', 'count me in']),
+  ];
+  const { send } = await loadWorker({ fetchOpts: { reply: () => answers[Math.min(n++, 1)] } });
+  const first = await send('GENERATE', { requestId: 'r1', ...conversation, replyCount: 3 });
+  const more = await send('GENERATE_MORE', { requestId: 'r2', contextId: first.contextId, replyCount: 3, previousReplies: first.replies });
+  assert.deepEqual(more.replies, ['count me in']);
+});

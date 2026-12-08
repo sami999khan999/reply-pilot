@@ -15,7 +15,7 @@ export async function summarizeHistory(messages) {
   if (!messages || messages.length === 0) return '';
 
   const line = (m) => `${m.isMe ? 'Me' : m.sender}: ${m.text.slice(0, 120)}`;
-  if (messages.length <= 6) return messages.map(line).join('\n');
+  if (messages.length <= 8) return messages.map(line).join('\n');
 
   const head = messages.slice(0, 3).map(line).join('\n');
   const tail = messages.slice(-3).map(line).join('\n');

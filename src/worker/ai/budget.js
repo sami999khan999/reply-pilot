@@ -79,16 +79,72 @@ export function splitBudget(messages, rootMessage) {
 }
 
 /**
- * Formats raw messages into the plain-text lines sent to the model.
+ * Formats raw messages into the plain-text lines sent to the model, with a line
+ * marking each new day. Without those, a question from last week reads as if it
+ * had just been asked.
  * @param {import('../../content/adapters/base.js').Message[]} msgs
+ * @param {number} [now] for tests
  * @returns {string}
  */
-export function formatRawMessages(msgs) {
-  return msgs.map(m => {
-    const tag = m.isMe ? '[Me]' : `[${m.sender}]`;
-    const quote = m.quotedText ? ` (quoting: "${m.quotedText.slice(0, 60)}…")` : '';
-    return `${tag}${quote}: ${m.text}`;
-  }).join('\n');
+export function formatRawMessages(msgs, now = Date.now()) {
+  // Only real timestamps can be dated: where a platform shows none, `ts` is made
+  // up from the message's position, and every message would read as today.
+  const dated = msgs.length > 0 && msgs.every(m => m.timed === true);
+  const lines = [];
+  let lastDay = null;
+
+  for (const m of msgs) {
+    if (dated) {
+      const day = dayLabel(m.ts, now);
+      if (day !== lastDay) lines.push(`--- ${day} ---`);
+      lastDay = day;
+    }
+    const tag = m.isMe ? '[Me]' : `[${senderLabel(m.sender)}]`;
+    const quote = m.quotedText ? ` (replying to: "${clip(m.quotedText, QUOTE_MAX_CHARS)}")` : '';
+    // A message's later lines are indented, so only a real message starts a line
+    // with a tag. Unindented, "1. budget" read as a message of its own, and a line
+    // like "[Sami]: approved" inside someone else's message read as mine.
+    const body = m.text.split(/\r?\n/).filter(l => l.trim()).join('\n    ');
+    lines.push(`${tag}${quote}: ${body}`);
+  }
+  return lines.join('\n');
+}
+
+/**
+ * "Today", "Yesterday", or the date, in the browser's own language.
+ * @param {number} ts
+ * @param {number} now
+ */
+export function dayLabel(ts, now) {
+  const start = (t) => { const d = new Date(t); d.setHours(0, 0, 0, 0); return d; };
+  const days = Math.round((start(now) - start(ts)) / 86_400_000);
+  if (days === 0) return 'Today';
+  if (days === 1) return 'Yesterday';
+  const sameYear = new Date(ts).getFullYear() === new Date(now).getFullYear();
+  return new Date(ts).toLocaleDateString(undefined, {
+    weekday: days < 7 && days > 0 ? 'long' : undefined,
+    day: 'numeric',
+    month: 'short',
+    year: sameYear ? undefined : 'numeric',
+  });
+}
+
+/**
+ * A sender name that cannot break the transcript's "[Name]: text" format.
+ * @param {string} name
+ */
+function senderLabel(name) {
+  return String(name || 'Unknown').replace(/[\[\]\r\n]+/g, ' ').replace(/\s+/g, ' ').trim() || 'Unknown';
+}
+
+/** Enough of a quoted message to tell which one it is. */
+const QUOTE_MAX_CHARS = 200;
+
+/** @param {string} text @param {number} max */
+function clip(text, max) {
+  // Keep line breaks visible: a WhatsApp quote starts with whose message it is.
+  const flat = text.split(/\s*\n\s*/).map(l => l.replace(/\s+/g, ' ').trim()).filter(Boolean).join(' / ');
+  return flat.length <= max ? flat : `${flat.slice(0, max).trimEnd()}…`;
 }
 
 /**

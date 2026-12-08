@@ -9,6 +9,7 @@
 
 import { SYSTEM_PROMPT, buildResponseSchema } from './prompts.js';
 import { chatCompletion, isTransient, OpenRouterError, MAX_TOKENS_RETRY } from './openrouter.js';
+import { readAnswer, readMoreReplies } from './answer.js';
 
 /**
  * The current conversation: the model and the message turns so far.
@@ -60,19 +61,20 @@ async function askForReplies(payload, opts) {
     signal: opts.signal,
   });
 
-  const parsed = parseJSON(raw, null);
-  const replies = cleanReplies(parsed?.replies, opts.replyCount ?? 3);
-  const needsReply = parsed?.needsReply !== false;
+  const parsed = readAnswer(raw, opts.replyCount ?? 3);
+  const replies = parsed?.replies ?? [];
+  // No verdict at all: replies say one is needed, and their absence says nothing.
+  const needsReply = parsed?.needsReply ?? (replies.length > 0 ? true : null);
   // Drafts may only be missing when none are needed and none were asked for.
-  if (!parsed || (replies.length === 0 && (needsReply || opts.forceReply))) {
+  if (!parsed || needsReply === null || (replies.length === 0 && (needsReply || opts.forceReply))) {
     throw new OpenRouterError('The model sent back an answer that could not be read. Try again, or pick another model.', 'UNREADABLE');
   }
 
   _session = { model: opts.model, messages: [...messages, { role: 'assistant', content: raw }] };
   return {
     needsReply,
-    reason: typeof parsed.reason === 'string' ? parsed.reason : '',
-    summary: typeof parsed.summary === 'string' ? parsed.summary : '',
+    reason: parsed.reason,
+    summary: parsed.summary,
     replies,
   };
 }
@@ -104,10 +106,7 @@ export async function promptForMoreReplies(morePrompt, moreSchema, replyCount = 
   // replaced the session while this one was in flight.
   if (_session === session) session.messages = [...messages, { role: 'assistant', content: raw }];
 
-  const parsed = parseJSON(raw, []);
-  if (Array.isArray(parsed)) return cleanReplies(parsed, replyCount);
-  if (Array.isArray(parsed?.replies)) return cleanReplies(parsed.replies, replyCount);
-  return [];
+  return readMoreReplies(raw, replyCount);
 }
 
 /** Drops the conversation. */
@@ -118,33 +117,4 @@ export function destroySession() {
 /** Same as destroySession; kept for the worker's RESET_SESSION. */
 export function resetSession() {
   destroySession();
-}
-
-// ── Helpers ──────────────────────────────────────────────────────────────────
-
-function cleanReplies(value, max) {
-  if (!Array.isArray(value)) return [];
-  return value.filter(r => typeof r === 'string' && r.trim()).map(r => r.trim()).slice(0, max);
-}
-
-/**
- * Parses JSON from a model response, tolerating markdown fences and prose.
- * @template T
- * @param {string} raw
- * @param {T} fallback
- * @returns {any}
- */
-function parseJSON(raw, fallback) {
-  if (!raw) return fallback;
-
-  const cleaned = raw.replace(/<think>[\s\S]*?<\/think>/gi, '').replace(/^\s*```(?:json)?\s*/i, '').replace(/\s*```\s*$/i, '').trim();
-  try {
-    return JSON.parse(cleaned);
-  } catch {
-    const match = cleaned.match(/\{[\s\S]*\}/) || cleaned.match(/\[[\s\S]*\]/);
-    if (match) {
-      try { return JSON.parse(match[0]); } catch { /* fall through */ }
-    }
-    return fallback;
-  }
 }

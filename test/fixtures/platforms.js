@@ -24,7 +24,7 @@ export const FIXTURES = {
           </div></div></div>
         <div role="row"><div class="message-in focusable">
           <div class="copyable-text" data-pre-plain-text="[10:05 AM, 3/4/2026] Nadia: ">
-            <span class="quoted-mention">are we still on for four?</span>
+            <span class="quoted-mention"><span class="selectable-text">are we still on for four?</span></span>
             <span class="selectable-text"><span>I will be ten minutes late</span></span>
           </div></div></div>
       </div>

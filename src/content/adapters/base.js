@@ -5,6 +5,7 @@
  *   isMe: boolean,
  *   text: string,
  *   ts: number,
+ *   timed?: boolean,
  *   isGroup: boolean,
  *   mentionsMe: boolean,
  *   quotedText?: string

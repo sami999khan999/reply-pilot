@@ -1,4 +1,4 @@
-import { GenericAdapter } from './generic.js';
+import { GenericAdapter, findTextElement } from './generic.js';
 import { queryFirst } from '../dom/query.js';
 import { readText, findAncestorToken } from '../logic/scrape.js';
 
@@ -32,7 +32,10 @@ export class WhatsAppAdapter extends GenericAdapter {
     const quoteEl = queryFirst(ctx.quoteSelectors, scope);
     const quotedText = quoteEl ? readText(quoteEl) || undefined : undefined;
 
-    const text = readText(row.querySelector('span.selectable-text') || row);
+    // The quote renders inside the same row, above the message. Reading its text
+    // as the message made the model see a reply as a repeat of what it quotes.
+    let text = readText(findTextElement(row, ctx.textSelectors, quoteEl) || row);
+    if (quotedText && text.startsWith(quotedText)) text = text.slice(quotedText.length).trim();
     if (!text) return null;
 
     const ts = toTimestamp(parsed.time, parsed.date);

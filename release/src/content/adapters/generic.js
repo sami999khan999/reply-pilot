@@ -327,6 +327,7 @@ export class GenericAdapter extends BaseAdapter {
         isMe,
         text: p.text,
         ts,
+        timed: p.ts !== null && p.ts !== undefined, // false: ts only orders the scrape
         isGroup: ctx.isGroup,
         mentionsMe: this.readMentionsMe(p, ctx, isMe),
         quotedText: p.quotedText,
@@ -411,7 +412,7 @@ export class GenericAdapter extends BaseAdapter {
  * @param {Element|null} quoteEl
  * @returns {Element|null}
  */
-function findTextElement(row, selectors, quoteEl) {
+export function findTextElement(row, selectors, quoteEl) {
   for (let i = 0; i < selectors.length; i++) {
     const matches = row.querySelectorAll(selectors[i]);
     for (let j = 0; j < matches.length; j++) {

@@ -11,6 +11,7 @@
 import { insertIntoComposer } from './logic/composerInsert.js';
 import { getSettings, saveSettings } from '../shared/settings.js';
 import { requestModelList } from '../shared/models.js';
+import { extensionContextLost, CONTEXT_LOST_TITLE, CONTEXT_LOST_MESSAGE } from '../shared/runtime.js';
 
 /**
  * @param {{
@@ -83,6 +84,10 @@ export function createOrchestrator({ adapter, panel, messageCache }) {
    */
   async function showConfig() {
     onCancel(); // leaving the replies abandons a "Generate more"
+    if (extensionContextLost()) {
+      panel.showError(CONTEXT_LOST_TITLE, CONTEXT_LOST_MESSAGE);
+      return;
+    }
     const settings = await getSettings();
     panel.showConfig(settings, {
       onGenerate: (params) => onGenerate(params),
@@ -99,16 +104,22 @@ export function createOrchestrator({ adapter, panel, messageCache }) {
    *   structured failure, so the caller can act on `code`
    */
   async function workerMessage(type, payload = {}, opts = {}) {
+    if (extensionContextLost()) throw new Error(CONTEXT_LOST_MESSAGE);
     return new Promise((resolve, reject) => {
-      chrome.runtime.sendMessage({ type, payload }, response => {
-        if (chrome.runtime.lastError) {
-          reject(new Error(chrome.runtime.lastError.message));
-        } else if (response?.ok || opts.allowFailure) {
-          resolve(response);
-        } else {
-          reject(new Error(response?.error || 'Worker returned error'));
-        }
-      });
+      try {
+        chrome.runtime.sendMessage({ type, payload }, response => {
+          if (chrome.runtime.lastError) {
+            reject(new Error(chrome.runtime.lastError.message));
+          } else if (response?.ok || opts.allowFailure) {
+            resolve(response);
+          } else {
+            reject(new Error(response?.error || 'Worker returned error'));
+          }
+        });
+      } catch (err) {
+        // "Extension context invalidated": the extension reloaded mid-call.
+        reject(extensionContextLost() ? new Error(CONTEXT_LOST_MESSAGE) : err);
+      }
     });
   }
 
@@ -237,7 +248,8 @@ export function createOrchestrator({ adapter, panel, messageCache }) {
 
       console.error('[ReplyPilot] orchestrator error:', err);
 
-      panel.showError('Generation failed', err.message || 'Unexpected error. Please try again.');
+      if (extensionContextLost()) panel.showError(CONTEXT_LOST_TITLE, CONTEXT_LOST_MESSAGE);
+      else panel.showError('Generation failed', err.message || 'Unexpected error. Please try again.');
     } finally {
       if (inFlight === requestId) inFlight = null;
     }
